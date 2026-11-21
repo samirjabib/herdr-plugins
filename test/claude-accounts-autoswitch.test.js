@@ -227,14 +227,14 @@ const usageOk = (s) => {
 test("settings: autoSwitch is Off by default, sets on and off, keeps the other settings, and refuses anything else", () => {
   const s = sandbox();
   accounts(s, [], null);
-  assert.deepEqual(JSON.parse(s.cli(["settings", "--json"]).stdout), { switchMode: "keep", remoteControl: "off", autoSwitch: "off" });
+  assert.deepEqual(JSON.parse(s.cli(["settings", "--json"]).stdout), { switchMode: "keep", remoteControl: "off", autoSwitch: "off", teamBilling: "api" });
   s.cli(["settings", "set", "remoteControl", "on"]);
   const set = s.cli(["settings", "set", "autoSwitch", "on", "--json"]);
   assert.equal(set.status, 0, set.stderr);
   assert.deepEqual(JSON.parse(set.stdout), { autoSwitch: "on" });
   assert.deepEqual(JSON.parse(s.read("settings.json")), { switchMode: "keep", remoteControl: "on", autoSwitch: "on" });
   assert.equal(s.cli(["settings", "set", "autoSwitch", "yes"]).status, 64);
-  assert.deepEqual(JSON.parse(s.cli(["settings", "--json"]).stdout), { switchMode: "keep", remoteControl: "on", autoSwitch: "on" });
+  assert.deepEqual(JSON.parse(s.cli(["settings", "--json"]).stdout), { switchMode: "keep", remoteControl: "on", autoSwitch: "on", teamBilling: "api" });
 });
 
 test("usage with autoSwitch on: the active Max account at 96% moves to the Max with the most room, through `use`, once", () => {
@@ -315,7 +315,7 @@ test("existing behavior holds: `use` still switches by hand (Enterprise too) and
   // Chosen by hand: the auto-switch leaves a pay-per-use account alone.
   usageOk(s);
   assert.equal(s.read("active"), dirs[ENT]);
-  assert.deepEqual(JSON.parse(s.cli(["settings", "--json"]).stdout), { switchMode: "restart", remoteControl: "off", autoSwitch: "on" });
+  assert.deepEqual(JSON.parse(s.cli(["settings", "--json"]).stdout), { switchMode: "restart", remoteControl: "off", autoSwitch: "on", teamBilling: "api" });
 });
 
 // ── What the mod says (S2, S3) ─────────────────────────────────────────────

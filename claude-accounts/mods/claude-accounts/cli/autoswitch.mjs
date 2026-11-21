@@ -6,8 +6,8 @@
 //   auto-switch exclude|include <id>  keeps a saved account out of it, or back in
 //
 // isAutoSwitchEligible(account, { excluded }) → boolean (S1): a Max or Pro
-// subscription the owner hasn't excluded. Enterprise and Team are billed per
-// use through the API: never eligible.
+// subscription (or a "Team seat", settings teamBilling seat) the owner hasn't
+// excluded. Enterprise and API-billed Team are billed per use: never eligible.
 //
 // pickAutoSwitch(doc, { now, line, excluded }) → the decision, pure, from
 // accounts.v1.json (fresh numbers only):
@@ -45,8 +45,8 @@ const WINDOWS = ["session", "weekly"];
 
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 
-// "Max", "Max 5x", "Max 20x", "Pro": a personal subscription.
-export const isSubscription = (plan) => plan === "Pro" || plan === "Max" || (typeof plan === "string" && /^Max \d+x$/.test(plan));
+// "Max", "Max 5x", "Max 20x", "Pro", "Team seat": a plan with usage limits.
+export const isSubscription = (plan) => plan === "Pro" || plan === "Max" || plan === "Team seat" || (typeof plan === "string" && /^Max \d+x$/.test(plan));
 
 export function isAutoSwitchEligible(account, { excluded = [] } = {}) {
   return Boolean(account) && isSubscription(account.plan) && !excluded.includes(account.id);

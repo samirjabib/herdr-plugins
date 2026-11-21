@@ -31,8 +31,8 @@
 // D17), duplicateOf (System default only: the saved account saved with the
 // same email, else null) }.
 //
-// readSettings(home): { switchMode, remoteControl, autoSwitch }: "ask" when
-// unset (Orca's default), "off" and "off".
+// readSettings(home): { switchMode, remoteControl, autoSwitch, teamBilling }:
+// "ask" when unset (Orca's default), "off", "off" and "api".
 //
 // switchAccount(target, { onlyFrom }): `use`'s whole switch (the active file,
 // the new account's read, the restart setting), shared by the automatic
@@ -57,8 +57,12 @@ const execFileP = promisify(execFile);
 export const SWITCH_MODES = Object.freeze(["ask", "restart", "keep"]);
 export const REMOTE_CONTROL = Object.freeze(["on", "off"]);
 export const AUTO_SWITCH = Object.freeze(["on", "off"]);
+// How a Team login is billed: "api" (pay per use, the default) or "seat" (a
+// Team seat with its own 5-hour and weekly limits, like Pro/Max).
+export const TEAM_BILLING = Object.freeze(["api", "seat"]);
+export const TEAM_SEAT_PLAN = "Team seat";
 // Each setting the `settings set` command takes, and its values.
-const SETTING_VALUES = { switchMode: SWITCH_MODES, remoteControl: REMOTE_CONTROL, autoSwitch: AUTO_SWITCH };
+const SETTING_VALUES = { switchMode: SWITCH_MODES, remoteControl: REMOTE_CONTROL, autoSwitch: AUTO_SWITCH, teamBilling: TEAM_BILLING };
 
 // Orca's copy, word for word (main/claude-accounts/claude-account-selection.ts,
 // claude-account-registration.ts, shared/claude-sign-in-link.ts), with
@@ -191,6 +195,7 @@ export async function readSettings(home = stateHome()) {
     switchMode: SWITCH_MODES.includes(value.switchMode) ? value.switchMode : "ask",
     remoteControl: value.remoteControl === "on" ? "on" : "off",
     autoSwitch: value.autoSwitch === "on" ? "on" : "off",
+    teamBilling: value.teamBilling === "seat" ? "seat" : "api",
   };
 }
 
@@ -308,6 +313,9 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
   await ensureRegistry(home, env);
   const registry = (await readRegistry(home)) ?? [];
   const activeConfigDir = await readActive(home);
+  // teamBilling "seat": a Team login is a seat with usage limits, not API.
+  const { teamBilling } = await readSettings(home);
+  const billed = (plan) => (plan === "Team" && teamBilling === "seat" ? TEAM_SEAT_PLAN : plan);
   const saved = registry.map((a) => {
     const configDir = typeof a.configDir === "string" && a.configDir ? a.configDir : null;
     const login = configDir ? folderLogin(configDir, env) : null;
@@ -318,7 +326,7 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
       email,
       org: text(a.org),
       orgUuid,
-      plan: login?.plan ?? null,
+      plan: billed(login?.plan ?? null),
       configDir,
       lastAuthenticatedAt: Number.isFinite(a.lastAuthenticatedAt) ? a.lastAuthenticatedAt : null,
       // Anything but "herdr" keeps its folder on remove.
@@ -344,7 +352,7 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
     email: system?.email ?? null,
     org: system?.org ?? null,
     orgUuid: system?.orgUuid ?? null,
-    plan: system?.plan ?? null,
+    plan: billed(system?.plan ?? null),
     configDir: null,
     lastAuthenticatedAt: null,
     source: "system",
@@ -483,12 +491,12 @@ export async function settings(args) {
   if (positionals.length === 0) {
     await ensureRegistry(home);
     const current = await readSettings(home);
-    print(values.json, current, `switchMode: ${current.switchMode}\nremoteControl: ${current.remoteControl}\nautoSwitch: ${current.autoSwitch}`);
+    print(values.json, current, `switchMode: ${current.switchMode}\nremoteControl: ${current.remoteControl}\nautoSwitch: ${current.autoSwitch}\nteamBilling: ${current.teamBilling}`);
     return 0;
   }
   const [verb, key, mode] = positionals;
   if (positionals.length !== 3 || verb !== "set" || !Object.hasOwn(SETTING_VALUES, key) || !SETTING_VALUES[key].includes(mode)) {
-    throw usageError(`settings [set switchMode ${SWITCH_MODES.join("|")} | set remoteControl ${REMOTE_CONTROL.join("|")} | set autoSwitch ${AUTO_SWITCH.join("|")}]`);
+    throw usageError(`settings [set switchMode ${SWITCH_MODES.join("|")} | set remoteControl ${REMOTE_CONTROL.join("|")} | set autoSwitch ${AUTO_SWITCH.join("|")} | set teamBilling ${TEAM_BILLING.join("|")}]`);
   }
   // The first run seeds settings.json from Orca, so it comes before the set.
   await ensureRegistry(home);
