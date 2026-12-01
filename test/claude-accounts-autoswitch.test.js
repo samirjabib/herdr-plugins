@@ -1030,6 +1030,23 @@ test("claude-profile-rows S1: each claude-profiles.tsv row is an account in plac
   assert.notEqual(rm.status, 0);
   assert.match(rm.stderr, /claude-profiles\.tsv row personal-coldsmoke/);
   assert.equal(existsSync(cold), true, "remove never deletes an adopted dir");
+  const login = s.cli(["login", "tsv:personal-coldsmoke"]);
+  assert.equal(login.status, 7);
+  assert.match(login.stderr, /ws claude login personal-coldsmoke/, "its /login is mac-workspace's, never a Herdr staging folder");
+  const ex = s.cli(["auto-switch", "exclude", "tsv:personal"]);
+  assert.equal(ex.status, 7);
+  assert.match(ex.stderr, /claude-profiles\.tsv row/);
+  assert.equal(JSON.parse(s.read("accounts.json")).length, 0);
+});
+
+test("claude-profile-rows S1: one account per folder and per row name (a repeated name or folder keeps the first row)", () => {
+  const s = sandbox({ workspace: true });
+  accounts(s, [], null);
+  const a = profileDir(s, "one", "one@example.com");
+  const b = profileDir(s, "two", "two@example.com");
+  orgRows(s, [["p", "personal", a, "yes"], ["p", "personal", b, "no"], ["q", "cs", a, "no"]]);
+  const ids = JSON.parse(s.cli(["list", "--json"]).stdout).accounts.filter((x) => x.id.startsWith("tsv:")).map((x) => [x.id, x.configDir]);
+  assert.deepEqual(ids, [["tsv:p", a]]);
 });
 
 test("claude-profile-rows S2: personal at its limit auto-switches samirdeveloper96 -> coldsmoke, and back after the reset; cs and ag never move", () => {

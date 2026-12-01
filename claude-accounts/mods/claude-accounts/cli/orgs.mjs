@@ -9,7 +9,9 @@
 //   personal   every listed account, whatever its org, and System default
 //              (Samir 2026-11-24: personal uses every Claude account, only for
 //              its quota), as the launcher's `fits` allows it; an unlisted
-//              folder is no one's.
+//              folder is no one's. A claude-profiles.tsv row adopted as an
+//              account (source "tsv") serves only its own row's org, in every
+//              pool, with or without providers.tsv.
 // Each org has its own active account, `active.<org>` in the state folder
 // (the `active` file's format: the exact config dir, "" for System default).
 // An org with no such file, or one naming an account outside its pool,

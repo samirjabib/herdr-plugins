@@ -24,7 +24,8 @@
 // T3 and T4 read the accounts through it. Each account: { id, email, org,
 // orgUuid (a saved account's as saved, System default's its login's),
 // configDir (null for System default, else the exact string),
-// lastAuthenticatedAt, source: "orca" | "herdr" | "system", isDefault,
+// lastAuthenticatedAt, source: "orca" | "herdr" | "system" | "tsv" (a
+// mac-workspace claude-profiles.tsv row, id tsv:<row>), isDefault,
 // signedIn (its folder's .claude.json names a login), login (that login:
 // { email, org, orgUuid }, or null), signedInAs (a saved account whose folder
 // holds another login than the saved one: that login's email, else null,
@@ -366,10 +367,13 @@ function adoptedRows(rows, saved, env) {
   const systemDir = join(env.HOME || homedir(), ".claude");
   const out = [];
   for (const row of rows) {
-    if (row.dir === systemDir || saved.some((a) => a.configDir === row.dir) || out.some((a) => a.configDir === row.dir)) continue;
+    const id = `tsv:${row.name}`;
+    const same = (a) => a.configDir === row.dir || a.id === id;
+    // One account per folder and per row name: the first one wins.
+    if (row.dir === systemDir || saved.some(same) || out.some(same)) continue;
     const login = folderLogin(row.dir, env);
     out.push({
-      id: `tsv:${row.name}`,
+      id,
       email: login?.email ?? null,
       org: login?.org ?? null,
       orgUuid: login?.orgUuid ?? null,
@@ -761,6 +765,9 @@ export async function login(args) {
   } else {
     account = known.accounts.find((a) => a.id === target);
     if (!account) throw unknownAccount(target);
+    // An adopted claude-profiles.tsv row signs in through mac-workspace, where
+    // its folder belongs (ws claude login <row>), never through Herdr.
+    if (account.source === "tsv") throw failure(`${target} is mac-workspace's claude-profiles.tsv row ${account.profile}: sign it in with \`ws claude login ${account.profile}\``, 7);
   }
   let registered = false;
   const dropStaging = () => {
