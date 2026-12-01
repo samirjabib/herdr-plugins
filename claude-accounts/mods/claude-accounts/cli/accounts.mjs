@@ -44,7 +44,7 @@ import { planOf } from "../plans.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
@@ -349,9 +349,45 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
     duplicateOf: duplicate?.id ?? null,
     autoSwitchExcluded: false,
   };
+  // mac-workspace's claude-profiles.tsv rows are accounts in place (Samir
+  // 2026-11-30, "Adopt rows in Herdr"): the row's dir as-is, never copied,
+  // provisioned or deleted, and only for its own org (profileOrg), so cs and
+  // ag never get another org's dir. ~/.claude is System default already; a
+  // dir an account already has stays that account.
+  const adopted = adoptedRows(await readProfiles(env), saved, env);
+  const all = [...saved, ...adopted];
   // A config dir no saved account has reads as System default.
-  const active = activeConfigDir ? (saved.find((a) => a.configDir === activeConfigDir)?.id ?? "default") : "default";
-  return { active, activeConfigDir, accounts: [systemDefault, ...saved] };
+  const active = activeConfigDir ? (all.find((a) => a.configDir === activeConfigDir)?.id ?? "default") : "default";
+  return { active, activeConfigDir, accounts: [systemDefault, ...all] };
+}
+
+function adoptedRows(rows, saved, env) {
+  if (!Array.isArray(rows)) return [];
+  const systemDir = join(env.HOME || homedir(), ".claude");
+  const out = [];
+  for (const row of rows) {
+    if (row.dir === systemDir || saved.some((a) => a.configDir === row.dir) || out.some((a) => a.configDir === row.dir)) continue;
+    const login = folderLogin(row.dir, env);
+    out.push({
+      id: `tsv:${row.name}`,
+      email: login?.email ?? null,
+      org: login?.org ?? null,
+      orgUuid: login?.orgUuid ?? null,
+      plan: login?.plan ?? null,
+      configDir: row.dir,
+      lastAuthenticatedAt: null,
+      source: "tsv",
+      profile: row.name,
+      profileOrg: row.org,
+      isDefault: false,
+      signedIn: Boolean(login),
+      login,
+      signedInAs: null,
+      duplicateOf: null,
+      autoSwitchExcluded: false,
+    });
+  }
+  return out;
 }
 
 // ── list ────────────────────────────────────────────────────────────────────
@@ -485,6 +521,7 @@ export async function remove(args) {
     const known = await knownAccounts(home);
     const found = known.accounts.find((a) => a.id === id && !a.isDefault);
     if (!found) throw unknownAccount(id);
+    if (found.source === "tsv") throw usageError(`remove <id>: ${id} is mac-workspace's claude-profiles.tsv row ${found.profile}; remove the row there`);
     if (known.active === id) {
       await writeAtomic(pathOf(home, FILES.active), "");
       await rebuildContract(home);
