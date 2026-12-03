@@ -7,7 +7,7 @@ import {
   projectOf, projectOrchOf, buildTree, headBranch, hasGithub, projectSummary,
   parsePs, shortCmd, processRows, formatMem, processTree, plumbingNote, procTotal,
   bgState, bgLabel, bgVisible, jobInfo, placeOf, orgRootOf, sleepersOf, sleepTip, sleepEtas, sleepsIn, asleepIn,
-  jobRunsOf, jobRunTip,
+  jobRunsOf, jobRunTip, breakaways,
 } from "../worktrees/mods/agents-tree/model.js";
 
 const R = "/Users/me/mac-workspace";
@@ -556,4 +556,33 @@ test("a scheduled run hangs in its project's Jobs group", () => {
   const personal = tree.seats.find((s) => s.org === "personal");
   const p = personal.projects.find((q) => q.name === "mac-workspace");
   assert.deepEqual(p.jobs.map((j) => j.address), ["jobrun:collie-design-20261125-1630"]);
+});
+
+// local-265: main-site's lead started three workers in worktrees; they nested under it as dim
+// branch rows one level deeper, while the project's other worktrees had checkout rows.
+test("breakaways: a sub-agent in another checkout of a project leaves its parent's tree for its checkout row", () => {
+  const lead = { address: "lead", cwd: `${R}/cs/main-site/main` };
+  const terms = [
+    lead,
+    { address: "w1", parent: "lead", cwd: `${R}/cs/main-site/worktrees/cs-la-tienda` },
+    { address: "w2", parent: "lead", cwd: `${R}/cs/main-site/worktrees/cs-filters/src` },
+    { address: "same", parent: "lead", cwd: `${R}/cs/main-site/main/theme` },
+    { address: "tmp", parent: "lead", cwd: "/tmp/scratch" },
+    { address: "sub", parent: "w1", cwd: `${R}/cs/main-site/worktrees/cs-la-tienda` },
+    { address: "back", parent: "w1", cwd: `${R}/cs/main-site/main` },
+    { address: "orphan", parent: "gone", cwd: `${R}/cs/main-site/worktrees/x` },
+    { address: "top", cwd: `${R}/cs/main-site/worktrees/y` },
+  ];
+  assert.deepEqual([...breakaways(terms)].sort(), ["back", "w1", "w2"]);
+});
+
+test("breakaways: a worker in its parent's own checkout, or outside every project, stays nested", () => {
+  const terms = [
+    { address: "p", cwd: `${R}/ag/shop/worktrees/fix` },
+    { address: "k", parent: "p", cwd: `${R}/ag/shop/worktrees/fix/web` },
+    { address: "o", parent: "p", cwd: "/Users/me/elsewhere" },
+  ];
+  assert.equal(breakaways(terms).size, 0);
+  assert.equal(breakaways([]).size, 0);
+  assert.equal(breakaways(undefined).size, 0);
 });

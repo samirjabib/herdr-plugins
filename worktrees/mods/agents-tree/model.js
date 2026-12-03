@@ -24,6 +24,20 @@ export function projectOf(dir) {
   return m ? { org: m[2], name: m[3], base: m[1] } : null;
 }
 
+// Sub-agents that leave their parent's tree (local-265): a terminal started by another one but
+// running in another checkout of a mac-workspace project (a worktree, or main from a worktree)
+// takes that checkout's row, as every worktree of the project does, instead of nesting under
+// its parent one level deeper. `terms`: terminals { address, parent?, cwd }. Their addresses.
+export function breakaways(terms) {
+  const byAddr = new Map((terms ?? []).map((x) => [x.address, x]));
+  const out = new Set();
+  for (const k of byAddr.values()) {
+    const p = k.parent ? byAddr.get(k.parent) : null;
+    if (p && projectOf(k.cwd) && placeOf(k.cwd) !== placeOf(p.cwd)) out.add(k.address);
+  }
+  return out;
+}
+
 // A workspace root a folder is: "workspace" for ~/mac-workspace, the org for
 // ~/mac-workspace/<org>, else null.
 export function orgRootOf(dir) {
