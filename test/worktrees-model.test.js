@@ -238,3 +238,18 @@ test("the Spaces block: wide it is only the header and the switcher, the rail ke
   assert.deepEqual(blockSize({ collapsed: false, switcher: false }), { px: 40 });
   assert.deepEqual(blockSize({ collapsed: true, switcher: true }), { weight: 1 });
 });
+
+// local-265 S4 (Samir 2026-12-03): hiding the switcher left an empty band; the layout's
+// `min` on the spaces block clamped blockSize's hidden 40px up to 90px.
+test("collie-sheeps: the spaces block's min never holds it above any size spaces-ws asks", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { blockSize } = await import("../worktrees/mods/spaces-ws/model.js");
+  const tree = JSON.parse(readFileSync(new URL("../worktrees/layouts/collie-sheeps.json", import.meta.url), "utf8"));
+  const find = (n) => (n?.id === "spaces" ? n : (n?.children ?? []).map(find).find(Boolean) ?? (n?.root ? find(n.root) : null));
+  const spaces = find(tree.root ?? tree);
+  assert.equal(spaces?.content?.mod, "spaces-ws");
+  for (const switcher of [true, false]) {
+    const { px } = blockSize({ collapsed: false, switcher });
+    assert.ok((spaces.min ?? 0) <= px, `min ${spaces.min} > ${px}px (switcher ${switcher ? "shown" : "hidden"})`);
+  }
+});

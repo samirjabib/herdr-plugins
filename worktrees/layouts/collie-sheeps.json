@@ -51,7 +51,7 @@
               "size": {
                 "weight": 1
               },
-              "min": 90,
+              "min": 40,
               "content": {
                 "mod": "spaces-ws"
               }

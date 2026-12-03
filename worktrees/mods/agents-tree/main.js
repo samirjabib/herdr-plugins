@@ -7,7 +7,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, readTextFile, checking } from "herdr";
 import * as fs from "fs/promises";
-import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, jobInfo, jobRunsOf, jobRunTip } from "./model.js";
+import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, jobInfo, jobRunsOf, jobRunTip, breakaways } from "./model.js";
 import { historyUrl, ingestHistory, historyItems, clearDots, liveFlights, flightRows, dotTip, emptyFlights, FLIGHT_MS } from "./flight.js";
 
 function find(node, id) {
@@ -870,8 +870,12 @@ export default class Agents extends View {
     const isOrch = (a) => Boolean(orchOf(nameOf(a)));
     // A kept sub-agent (one with a pane) is in agents() too: where a worker's tree shows it,
     // it gets no row of its own, unless it's pinned. An orchestrator's agents are not nested:
-    // they sit under their project.
-    const nested = new Set(collapsed ? [] : list.filter((a) => !isOrch(a)).flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
+    // they sit under their project. Nor is a sub-agent in another checkout of a project
+    // (`away`): it takes that checkout's row like every worktree (local-265).
+    const live = new Set(all.map((x) => x.address));
+    const terms = [...all, ...[...this.finished.values()].filter((x) => !live.has(x.address))];
+    const away = breakaways(terms);
+    const nested = new Set(collapsed ? [] : list.filter((a) => !isOrch(a)).flatMap((a) => this.tree(all, a.address, [], away).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const listedAgents = new Set(list.map((a) => a.address));
     // The organization the Spaces switcher shows (spaces-ws, following Collie).
@@ -879,15 +883,13 @@ export default class Agents extends View {
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => RANK[kidStatus(s.t, this.listed)] ?? 0))]));
+    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address, [], away).map((s) => RANK[kidStatus(s.t, this.listed)] ?? 0))]));
     const rankOf = (a) => urgency.get(a.address);
     // Terminals that aren't agents nor in a pane: jobs (job-*), and background terminals whose
     // launcher isn't a listed agent (those show under the agent that started them).
     const inPanes = new Set(panes().map((p) => p.terminal).filter(Boolean));
-    const live = new Set(all.map((x) => x.address));
-    const terms = [...all, ...[...this.finished.values()].filter((x) => !live.has(x.address))];
     const extras = terms.filter((x) => !this.listed.has(x.address) && !inPanes.has(x.address) && bgVisible(x, now, this.dismissed)
-      && (isJob(x.name) || !this.listed.has(x.parent)) && !orchOf(x.name))
+      && (isJob(x.name) || !this.listed.has(x.parent) || away.has(x.address)) && !orchOf(x.name))
       // A sleeper whose terminal is live again (just woken) is an agent row, not a zzz.
       .concat((this.sleepers ?? []).filter((z) => !all.some((x) => x.state === "live" && x.name === z.name)))
       .concat(this.jobRuns ?? []);
@@ -922,7 +924,8 @@ export default class Agents extends View {
       add(r.receiver, { kind: "in" });
     }
 
-    const withKids = (a, i, skip = null, grouped = false) => {
+    const withKids = (a, i, skip0 = null, grouped = false) => {
+      const skip = skip0 ? new Set([...skip0, ...away]) : away;
       const subs = collapsed ? [] : this.tree(all, a.address, [], skip);
       const r = row(a, i, subs, grouped);
       if (collapsed) return [r];
