@@ -908,6 +908,7 @@ export default class Agents extends View {
     const roles = roleOf(tree);
     const badges = new Map([[tree.boss?.address, tree.helpers], ...tree.seats.flatMap((s) => [[s.orch?.address, s.helpers],
       ...s.projects.flatMap((p) => [[p.lead?.address, p.helpers], ...p.checkouts.map((c) => [c.lead?.address, c.helpers])])])]);
+    const ownRows = new Set(tree.seats.flatMap((s) => s.projects.flatMap((p) => [...p.main.others, ...p.checkouts.flatMap((c) => c.others)])).map((a) => a.address));
     const markOf = (a) => roleIcon(t, `role-${a.address}`, roles.get(a.address), orchOf(a.name) ?? null);
     setAgentOrder(order.map((a) => a.address));
     if (collapsed) list = order;
@@ -1029,7 +1030,7 @@ export default class Agents extends View {
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
       // In the tree the project row above names the place; a pinned row names its space.
       const full = isPinned && !orch;
-      const name = orch ? ORG_LABEL[orch] : full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const name = orch ? ORG_LABEL[orch] : full ? a.space_name || label(a) : ownRows.has(a.address) && !nameOf(a) ? a.program?.name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       const procs = this.procChip(t, a);
       const mark = isPinned ? null : markOf(a);
       const helpers = badgeOf(a);
@@ -1124,9 +1125,9 @@ export default class Agents extends View {
       const checkoutEls = (pk, c) => {
         const ck = `${pk}-co-${c.place}`;
         const top = c.workers.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
-        const head = this.checkoutRow(t, ck, c.place, (c.lead ? 1 : 0) + c.helpers.length + c.background.length, top);
+        const head = this.checkoutRow(t, ck, c.place, (c.lead ? 1 : 0) + c.helpers.length + c.others.length + c.background.length, top);
         return this.folded.has(ck) ? [head] : [head, ...this.branches(t, `${ck}-w`,
-          [...(c.lead ? [ownerEls(c.lead, 0, null, true)] : []), ...c.background.map(extraEls)], 10)];
+          [...(c.lead ? [ownerEls(c.lead, 0, null, true)] : []), ...c.others.map((a) => withKids(a, 0, null, true)), ...c.background.map(extraEls)], 10)];
       };
       const projectEls = (p) => {
         const pk = `proj-${p.org}-${p.name}`;
@@ -1137,7 +1138,7 @@ export default class Agents extends View {
         // unfolded, then the main checkout's terminals with no header, then each worktree.
         const leadKids = p.lead && !p.lead.sleeping ? withKids(p.lead, 0, null, true).slice(1) : [];
         return [pr, ...leadKids, ...helperEls(p.lead, p.helpers), ...this.branches(t, `${pk}-w`, [
-          ...p.main.background.map(extraEls), ...p.checkouts.map((c) => checkoutEls(pk, c)), jobsGroup(`${pk}-jobs`, p.jobs)], 10)];
+          ...p.main.others.map((a) => withKids(a, 0, null, true)), ...p.main.background.map(extraEls), ...p.checkouts.map((c) => checkoutEls(pk, c)), jobsGroup(`${pk}-jobs`, p.jobs)], 10)];
       };
       return [headRow, ...rest, ...this.branches(t, `${key}-p`, [jobsGroup(`${key}-jobs`, s.jobs), ...s.projects.map(projectEls),
         ...s.loose.map((a) => (this.listed.has(a.address) ? withKids(a, 0) : extraEls(a)))], 12)];
