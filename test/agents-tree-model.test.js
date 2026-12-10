@@ -419,6 +419,20 @@ test("helpers at every level: agents in the same folder as a row's owner are its
   assert.deepEqual([cs.helpers, cs.loose.map((a) => a.address)], [[], ["t10"]]);
 });
 
+test("an agent of another program than its checkout's lead is its own row there, not a helper", () => {
+  const claude = { program: { key: "claude", name: "Claude Code" } };
+  const grok = { program: { key: "grok", name: "Grok" } };
+  const tree = buildTree([
+    ag("t1", `${R}/cs/pulse/main`, claude), ag("t2", `${R}/cs/pulse/main`, grok), ag("t3", `${R}/cs/pulse/main`, claude),
+    ag("t4", `${R}/cs/pulse/worktrees/tab`, claude), ag("t5", `${R}/cs/pulse/worktrees/tab`, grok),
+    ag("t6", `${R}/cs/pulse/worktrees/tab`, claude), ag("t7", `${R}/cs/pulse/worktrees/tab`),
+  ]);
+  const p = tree.seats.find((s) => s.org === "cs").projects[0];
+  assert.deepEqual([p.lead.address, p.helpers.map((a) => a.address), p.main.others.map((a) => a.address)], ["t1", ["t3"], ["t2"]]);
+  const [c] = p.checkouts;
+  assert.deepEqual([c.place, c.lead.address, c.helpers.map((a) => a.address), c.others.map((a) => a.address)], ["tab", "t4", ["t6", "t7"], ["t5"]]);
+});
+
 test("a worktree's most urgent agent is its row under Priority", () => {
   const tree = buildTree([ag("t1", `${R}/ag/shop/worktrees/nav`, { rank: 1 }), ag("t2", `${R}/ag/shop/worktrees/nav`, { rank: 4 })], { byPriority: true });
   const [c] = tree.seats.find((s) => s.org === "ag").projects[0].checkouts;

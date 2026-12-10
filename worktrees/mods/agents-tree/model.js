@@ -163,6 +163,9 @@ export function buildTree(list, { org = "all", byPriority = false, extras = [] }
 // helpers (the other agents and sleepers on main), the main checkout's background terminals
 // (`main`), and each worktree's (`checkouts`, in the order first met: the same lead rule, live
 // agents first, the rest its helpers). `background` keeps every terminal and sleeper (the zzz count).
+const programOf = (a) => a?.program?.key ?? a?.app ?? null;
+const otherProgram = (lead) => (a) => Boolean(lead && !lead.sleeping && programOf(a) && programOf(lead) && programOf(a) !== programOf(lead));
+
 function leadAndCheckouts(p) {
   const onMain = (x) => (placeOf(x.cwd) ?? "main") === "main";
   const recent = (xs) => [...xs].sort((x, y) => (y.since ?? 0) - (x.since ?? 0));
@@ -171,13 +174,14 @@ function leadAndCheckouts(p) {
   p.lead = p.orch ?? p.workers.find(onMain)
     ?? mainSleepers.find((x) => projectOrchOf(x.name)?.project === p.name) ?? mainSleepers[0] ?? null;
   if (p.lead && p.lead !== p.orch) p.workers = p.workers.filter((a) => a !== p.lead);
-  p.helpers = [...p.workers.filter(onMain), ...mainSleepers.filter((x) => x !== p.lead)];
-  p.main = { background: [] };
+  const mainOther = otherProgram(p.lead);
+  p.helpers = [...p.workers.filter((a) => onMain(a) && !mainOther(a)), ...mainSleepers.filter((x) => x !== p.lead)];
+  p.main = { background: [], others: p.workers.filter((a) => onMain(a) && mainOther(a)) };
   const groups = new Map();
   const at = (x) => {
     if (onMain(x)) return p.main;
     const place = placeOf(x.cwd);
-    if (!groups.has(place)) groups.set(place, { place, lead: null, helpers: [], workers: [], background: [], sleepers: [] });
+    if (!groups.has(place)) groups.set(place, { place, lead: null, helpers: [], others: [], workers: [], background: [], sleepers: [] });
     return groups.get(place);
   };
   for (const a of p.workers) if (!onMain(a)) at(a).workers.push(a);
@@ -186,6 +190,9 @@ function leadAndCheckouts(p) {
   p.checkouts = [...groups.values()];
   for (const c of p.checkouts) {
     [c.lead = null, ...c.helpers] = [...c.workers, ...recent(c.sleepers)];
+    const other = otherProgram(c.lead);
+    c.others = c.helpers.filter(other);
+    c.helpers = c.helpers.filter((a) => !other(a));
     delete c.sleepers;
   }
 }
