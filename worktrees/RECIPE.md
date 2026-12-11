@@ -103,7 +103,12 @@ go to sleep and come back where they were.
 - **Files and Changes panels** (`files-ws`, `changes-ws`, copies of Herdr's).
   They already follow the focused pane's checkout; a row under the title now
   says which: the same `<project> › <worktree>` chip (hover: the path) and its
-  branch, read again when the focused folder changes.
+  branch, read again when the focused folder changes. Each is Herdr's
+  current `files` / `changes` `main.js` (synced from Herdr 0.1.21, the
+  2026-12-03 mods: one git status scan shared by every panel, refresh on
+  file events or every 10 s and paused while the window is inactive, `bare`
+  mode, diff rows sized from the font) plus that row and its own icon paths.
+  `test/worktrees-panels-upstream.test.js` fails if a clone falls back.
 - **Click the chip:** the switcher. Every checkout of the repo with its branch
   and age, filtered as you type. Picking one focuses the pane already in it,
   else opens it as a split on the right with Claude running.
