@@ -223,11 +223,15 @@ go to sleep and come back where they were.
   space freed.
 - **Buttons.** The switcher has "+ New worktree" and "Clean up…"; the create,
   remove and clean up dialogs have Cancel and their action. The keys still work.
-- **The layout** (`collie-sheeps`, "Collie Sheeps": Collie's sibling): Herdr's default with Herdr's own
-  `workspace-status` (Collie shows the Claude usage since local-39) and agent-sleep's moon (its popup: Sleep now, Wake all, automatic sleep, off
-  until turned on) in the status bar, the sidebar's header and workspace switcher from `spaces-ws`,
-  the Agents tree from `agents-tree`, pane headers from `pane-branch`, and the
-  Files and Changes panels from `files-ws` and `changes-ws`. `requires`
+- **The layout** (`collie-sheeps`, "Collie Sheeps": Collie's sibling): Herdr 0.1.19's look
+  (local-303). The window is the chrome, and one rounded sheet holds the panes and the right
+  panel; panes sit 1 px apart, the ones you are not in fade (`veil` 0.15), and each pane's
+  header (`pane-branch`) is painted with its program's background, its text inked for contrast
+  (`programInk`), so tab, header and program read as one surface. Files and Changes
+  (`files-ws`, `changes-ws`) are embedded `bare`. There is no status row: the Agents heading
+  counts the shown organization's agents and how many need you. Settings › Look offers
+  Herdr's Pane gaps (off, 4, 8, 12). The sidebar's header and workspace switcher come from
+  `spaces-ws` and the Agents tree from `agents-tree`. `requires`
   installs claude-accounts and agent-sleep first. It was called `main-accounts`:
   installing removes that copy (the install's manifest owns it), so switch to
   it with `herdr-app do layout.switch '{"name":"collie-sheeps"}'`.
