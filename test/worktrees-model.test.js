@@ -253,3 +253,21 @@ test("collie-sheeps: the spaces block's min never holds it above any size spaces
     assert.ok((spaces.min ?? 0) <= px, `min ${spaces.min} > ${px}px (switcher ${switcher ? "shown" : "hidden"})`);
   }
 });
+
+test("local-303: the Boss's space stays the workspace root whatever folder its first pane is in", async () => {
+  const { spacePlace, orgOf, orgView } = await import("../worktrees/mods/spaces-ws/model.js");
+  const root = `${H}/mac-workspace`;
+  const ps = [
+    { pane: "p1", tab: "t1", terminal: "a", cwd: `${root}/ag` },
+    { pane: "p2", tab: "t1", terminal: "b", cwd: `${root}/personal/mac-workspace/worktrees/collie-simplify-audit` },
+  ];
+  const boss = { name: "WORKSPACE", tabs: [{ id: "t1" }], folder: root };
+  assert.equal(spacePlace(boss, ps, {}), root);
+  assert.equal(orgOf(spacePlace(boss, ps, {})), "workspace");
+  const rows = [
+    { id: "boss", org: orgOf(spacePlace(boss, ps, {})), active: true },
+    { id: "notes", org: "personal", active: false },
+  ];
+  assert.equal(orgView({ org: "personal", lastActive: "notes", rows, collapsed: false }).org, "personal");
+  assert.equal(spacePlace({ name: "AG", tabs: [{ id: "t1" }], folder: `${root}/ag` }, ps, {}), `${root}/ag`);
+});

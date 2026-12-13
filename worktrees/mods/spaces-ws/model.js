@@ -59,6 +59,7 @@ function projectOf(dir) {
 // (`hc ls`). Among the space's terminals, those of the project the space is named
 // after come first, its main checkout before its worktrees; else the first one.
 export function spacePlace(space, ps, live) {
+  if (orgOf(space.folder) === "workspace") return space.folder;
   const tabs = new Set((space.tabs ?? []).map((t) => t.id));
   const dirs = ps.filter((p) => tabs.has(p.tab)).map((p) => live[p.terminal] || p.cwd).filter(Boolean);
   const named = dirs.filter((d) => projectOf(d) === space.name);
