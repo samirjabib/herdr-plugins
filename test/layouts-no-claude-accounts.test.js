@@ -22,7 +22,7 @@ test("local-39: neither layout draws claude-accounts' usage", () => {
   }
 });
 
-test("local-39: collie-sheeps' status bar is Herdr's workspace-status in place of the usage's status view", () => {
-  const status = blocks(layout("worktrees/layouts/collie-sheeps.json")).filter((b) => b.id?.startsWith("status-"));
-  assert.deepEqual(status.map((b) => b.mod), ["workspace-status"]);
+test("local-303: collie-sheeps has no status row, as Herdr 0.1.19's layout, so no usage view can come back there", () => {
+  const status = blocks(layout("worktrees/layouts/collie-sheeps.json")).filter((b) => b.id?.startsWith("status"));
+  assert.deepEqual(status, []);
 });

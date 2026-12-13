@@ -7,7 +7,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, readTextFile, checking } from "herdr";
 import * as fs from "fs/promises";
-import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, jobInfo, jobRunsOf, jobRunTip, breakaways } from "./model.js";
+import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, agentsHeading, jobInfo, jobRunsOf, jobRunTip, breakaways } from "./model.js";
 import { historyUrl, ingestHistory, historyItems, clearDots, liveFlights, flightRows, dotTip, emptyFlights, FLIGHT_MS } from "./flight.js";
 
 function find(node, id) {
@@ -895,6 +895,7 @@ export default class Agents extends View {
       .concat(this.jobRuns ?? []);
     // Background terminals whose CPU and memory the timer reads: extras and agents' kids.
     this.bg = all.filter((x) => x.state === "live" && !this.listed.has(x.address) && !inPanes.has(x.address)).map((x) => x.address);
+    const heading = agentsHeading(agents().map((a) => ({ status: a.status, cwd: cwdOf(a) })), org);
     const tree = buildTree(list.map((a) => ({ ...a, name: nameOf(a), cwd: cwdOf(a), rank: rankOf(a) || RANK.idle, since: this.since(a), seq: a.seq ?? 0 })), { org, byPriority, extras });
     const extraEls = (x) => [x.sleeping ? this.sleepRow(t, x, now) : isJob(x.name) ? this.jobRow(t, x) : this.bgRow(t, x)];
     const jobsGroup = (id, jobs) => (jobs.length ? [div().id(id).px(8).h(22).flex_none().flex().items_center().text_size(11).text_color(t.dim).child("Jobs"),
@@ -1175,7 +1176,9 @@ export default class Agents extends View {
             .flex_none()
             .items_center()
             .justify_between()
-            .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
+            .child(h_flex().gap(6).items_center().text_size(11.5).font_medium().text_color(t.dim).child("Agents")
+              .when(heading.count > 0, (el) => el.child(div().opacity(0.8).child(String(heading.count))))
+              .when(Boolean(heading.needs), (el) => el.child(div().text_color(t.blocked).child(heading.needs))))
             .child(
               div()
                 .id("ag-sort")

@@ -552,3 +552,9 @@ export function helperLabels(addresses, bossLabel, labelOf) {
   const plain = addresses.filter((k) => !labelOf(k) || labelOf(k) === bossLabel);
   return new Map(plain.map((k, i) => [k, plain.length > 1 ? `Helper ${i + 1}` : "Helper"]));
 }
+
+export function agentsHeading(all, org = "all") {
+  const list = org === "all" ? all : all.filter((a) => orgOfDir(a.cwd) === org);
+  const needs = list.filter((a) => a.status === "blocked").length;
+  return { count: list.length, needs: needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : null };
+}

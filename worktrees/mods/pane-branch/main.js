@@ -7,7 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
-import { worktreeOf, withAlpha, mainState } from "./model.js";
+import { worktreeOf, withAlpha, mainState, programInk } from "./model.js";
 
 // Main's marker: the project's main checkout on main, where to update and orchestrate from.
 const GOLD = "#c9a75a";
@@ -129,27 +129,24 @@ export default class Pane extends View {
   }
 
   render(cx) {
-    const t = theme();
     const p = this.me();
     if (!p) return div();
+    const background = p.program_background;
+    const t = programInk(theme(), background);
     const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const wt = worktreeOf(p.cwd);
     const pane = p.pane;
-    const bottom = paneFrame(layout())?.header?.position === "bottom";
     const main = mainState(wt, p.branch || this.gitBranch);
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
-      .px(10)
+      .px(14)
       .gap(8)
       .items_center()
-      .bg(t.background)
-      .when(bottom, el => el.border_t(1))
-      .when(!bottom, el => el.border_b(1))
-      .border_color(t.border)
-      .text_size(12)
+      .when(!background, el => el.bg(t.background))
+      .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
       .when(Boolean(pic), (el) => el.child(pic))
@@ -177,6 +174,12 @@ export default class Pane extends View {
       .when(main === "off-main", el => el.child(div().id(`ph-main-${pane}`).flex_none().text_size(11).text_color(t.blocked)
         .tooltip("Main checkout, but not on main: switch it back before updating").child("\u26a0")))
       .when(!wt && Boolean(p.cwd), el => el.child(div().flex_none().max_w(280).truncate().text_color(t.dim).child(folder(p.cwd))))
+      .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(6)
+        .bg(withAlpha(t.accent, "24")).text_size(11).font_medium().text_color(t.accent).cursor_pointer()
+        .hover(s => s.bg(withAlpha(t.accent, "38"))).tooltip("Show all panes")
+        .on_click((_e, cx) => { cx.stop_propagation(); run("pane.zoom", { pane }); })
+        .child(svg("mods/pane/unzoom.svg").size(12))
+        .child(`Zoomed · ${panes().filter(o => o.tab === p.tab).length} panes`)))
       .child(div().flex_1())
       .when(Boolean(this.moon(t, p)), el => el.child(this.moon(t, p)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
