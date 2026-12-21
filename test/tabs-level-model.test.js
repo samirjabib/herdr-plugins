@@ -54,3 +54,44 @@ test("the copied path rules agree with agents-tree's", () => {
     assert.equal(orgRootOf(d), tree.orgRootOf(d), d);
   }
 });
+
+test("hiddenEdges lists the tabs scrolled out on each side, nearest first", async () => {
+  const { hiddenEdges } = await import("../worktrees/mods/tabs-level/model.js");
+  const widths = new Map([["a", 100], ["b", 100], ["c", 100], ["d", 100], ["e", 100]]);
+  const ids = ["a", "b", "c", "d", "e"];
+  assert.deepEqual(hiddenEdges(ids, widths, 0, 500, null), { left: [], right: [] });
+  assert.deepEqual(hiddenEdges(ids, widths, 0, 250, null), { left: [], right: ["c", "d", "e"] });
+  assert.deepEqual(hiddenEdges(ids, widths, 200, 200, null), { left: ["b", "a"], right: ["e"] });
+  assert.deepEqual(hiddenEdges(ids, widths, 250, 250, null), { left: ["c", "b", "a"], right: [] });
+});
+
+test("hiddenEdges keeps the last edges until every tab is measured, and none without a viewport", async () => {
+  const { hiddenEdges } = await import("../worktrees/mods/tabs-level/model.js");
+  const before = { left: ["x"], right: [] };
+  assert.equal(hiddenEdges(["a", "b"], new Map([["a", 100]]), 0, 50, before), before);
+  assert.deepEqual(hiddenEdges(["a"], new Map([["a", 100]]), 0, 0, before), { left: [], right: [] });
+});
+
+test("moreLabel reads like Herdr's: ‹ N on the left, N › on the right", async () => {
+  const { moreLabel } = await import("../worktrees/mods/tabs-level/model.js");
+  assert.equal(moreLabel("left", 11), "‹ 11");
+  assert.equal(moreLabel("right", 2), "2 ›");
+});
+
+test("sidebarStep: Hide turns a rail into a hidden sidebar, Fold to rail brings a hidden one back as the rail", async () => {
+  const { sidebarStep } = await import("../worktrees/mods/tabs-level/model.js");
+  assert.equal(sidebarStep({ mode: "hide", hidden: false, width: 76 }), "hide");
+  assert.equal(sidebarStep({ mode: "hide", hidden: false, width: 268 }), null);
+  assert.equal(sidebarStep({ mode: "hide", hidden: true, width: 268 }), null);
+  assert.equal(sidebarStep({ mode: "rail", hidden: true, width: 268 }), "rail");
+  assert.equal(sidebarStep({ mode: "rail", hidden: false, width: 76 }), null);
+  assert.equal(sidebarStep({ mode: "rail", hidden: false, width: 268 }), null);
+});
+
+test("sidebarMode reads the layout option, Fold to rail unless Hide is picked", async () => {
+  const { sidebarMode } = await import("../worktrees/mods/tabs-level/model.js");
+  assert.equal(sidebarMode({ sidebar_button: "hide" }), "hide");
+  assert.equal(sidebarMode({ sidebar_button: "rail" }), "rail");
+  assert.equal(sidebarMode({}), "rail");
+  assert.equal(sidebarMode(undefined), "rail");
+});

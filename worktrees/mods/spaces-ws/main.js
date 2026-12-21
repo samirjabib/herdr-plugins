@@ -6,8 +6,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, notify, home, readTextFile, checking } from "herdr";
-import { repoName, worktreeCount, mainPane, mainCheckout, spacePlace, orgOf, orgFace, orgMenu, collieWorkspace, followCollie, linkStatus, orgView, showsList, blockSize } from "./model.js";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, notify, home, readTextFile, checking } from "herdr";
+import { repoName, worktreeCount, mainPane, mainCheckout, spacePlace, orgOf, orgFace, orgMenu, collieWorkspace, followCollie, linkStatus, orgView, showsList, blockSize, railMark } from "./model.js";
 
 // Collie, the mac-workspace app. Its core (the console server) is the bridge: it serves the
 // org colors Collie picked at /api/colors, and answering there is what "connected" means.
@@ -567,6 +567,14 @@ export default class Spaces extends View {
     });
   }
 
+  railFace(w, i, t) {
+    const mark = railMark(w.name, i, layoutOptions().space_marks);
+    if (layoutOptions().space_marks !== "letter" || mark === String(i + 1)) return div().text_color(w.active ? t.foreground : t.muted).child(mark);
+    const fill = MARK[(shared("space.colors") ?? {})[w.id]] ?? MARK.ansi6;
+    return h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center()
+      .text_size(10.5).font_bold().text_color("#ffffff").child(mark);
+  }
+
   compact({ w, i }, t) {
     return railCell(h_flex()
       .id(`space-${w.id}`)
@@ -580,7 +588,7 @@ export default class Spaces extends View {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => this.open(w))
       .on_mouse_down("right", () => this.menu(w))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
+      .child(this.railFace(w, i, t))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 

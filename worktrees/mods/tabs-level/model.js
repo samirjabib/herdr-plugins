@@ -37,3 +37,30 @@ export function levelTabs(tabs, panes) {
   if (!level) return tabs;
   return tabs.filter((t) => t.active || levelOf(leadOf(t, panes)?.cwd) === level);
 }
+
+export function hiddenEdges(ids, widths, off, view, last) {
+  const left = [], right = [];
+  if (!(view > 0)) return { left, right };
+  let x = 0;
+  for (const id of ids) {
+    const w = widths.get(id);
+    if (w === undefined) return last;
+    if (x < off - 1) left.unshift(id);
+    else if (x + w > off + view + 1) right.push(id);
+    x += w;
+  }
+  return { left, right };
+}
+
+export const moreLabel = (side, n) => side === "left" ? `‹ ${n}` : `${n} ›`;
+
+export const RAIL_MAX = 160;
+
+export const sidebarMode = (options) => options?.sidebar_button === "hide" ? "hide" : "rail";
+
+export function sidebarStep({ mode, hidden, width }) {
+  const rail = typeof width === "number" && width < RAIL_MAX;
+  if (mode === "hide" && !hidden && rail) return "hide";
+  if (mode === "rail" && hidden) return "rail";
+  return null;
+}

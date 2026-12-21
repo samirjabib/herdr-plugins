@@ -153,6 +153,54 @@
           }
         }
       }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        {
+          "value": "rail",
+          "label": "Fold to rail"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked on the folded rail.",
+      "default": "number",
+      "choices": [
+        {
+          "value": "number",
+          "label": "Number"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start in the agents tree. Your own folds are kept.",
+      "default": "folded",
+      "choices": [
+        {
+          "value": "folded",
+          "label": "Folded"
+        },
+        {
+          "value": "show",
+          "label": "Show"
+        }
+      ]
     }
   },
   "titlebar": "none",

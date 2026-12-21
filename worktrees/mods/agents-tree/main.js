@@ -5,9 +5,9 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, readTextFile, checking } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions, exec, hc, readTextFile, checking } from "herdr";
 import * as fs from "fs/promises";
-import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, agentsHeading, jobInfo, jobRunsOf, jobRunTip, breakaways, waitingOf, waitTip, waitsInSeat, gentleSessions, gentleItems } from "./model.js";
+import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, agentsHeading, jobInfo, jobRunsOf, jobRunTip, breakaways, waitingOf, waitTip, waitsInSeat, gentleSessions, gentleItems, helpersShown } from "./model.js";
 import { historyUrl, ingestHistory, historyItems, clearDots, liveFlights, flightRows, dotTip, emptyFlights, FLIGHT_MS } from "./flight.js";
 
 function find(node, id) {
@@ -119,7 +119,7 @@ export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     this.folded = new Set();
-    this.helpersOpen = new Set(); // owners whose helpers are unfolded as rows
+    this.helpersOpen = new Map();
     // Finished terminals dismissed with their ×: hidden at once, and removed with `hc rm`.
     this.dismissed = new Set();
     this.wakeErrors = new Map(); // sleeper name -> its last failed wake's error (shown on its row)
@@ -602,17 +602,21 @@ export default class Agents extends View {
   // A row owner's helper count: the other agents and sleepers in its folder, never rows of their
   // own until a click unfolds them under it (again folds). The hover lists names and states; a
   // helper that needs you (blocked, done) colors it like a fold count.
+  helpersAreOpen(owner) {
+    return helpersShown(this.helpersOpen.get(owner), layoutOptions().helpers ?? "folded");
+  }
+
   helperChip(t, owner, helpers, labelOf) {
     const b = helperBadge(helpers, labelOf);
     if (!b) return null;
-    const open = this.helpersOpen.has(owner);
+    const open = this.helpersAreOpen(owner);
     return div().id(`helpers-${owner}`).flex_none().h(18).px(3).rounded(4).flex().items_center().text_size(11)
       .text_color(b.need ? t[b.need] ?? t.dim : open ? t.foreground : t.dim).cursor_pointer()
       .hover((el) => el.bg(t.hover).text_color(t.foreground))
       .tooltip(`${b.tip}\nClick to ${open ? "fold" : "show"} them`)
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        open ? this.helpersOpen.delete(owner) : this.helpersOpen.add(owner);
+        this.helpersOpen.set(owner, !open);
         cx.notify();
       })
       .child(b.text);
@@ -1170,7 +1174,7 @@ export default class Agents extends View {
 
     // A row's owner (the Boss, an org lead, a worktree's worker), live or asleep, with its helpers
     // unfolded under it when its helper count was clicked; folded they are only that count.
-    const helperEls = (owner, helpers) => (owner && helpers?.length && this.helpersOpen.has(owner.address)
+    const helperEls = (owner, helpers) => (owner && helpers?.length && this.helpersAreOpen(owner.address)
       ? this.branches(t, `help-${owner.address}`, helpers.map((h) => (h.gentle ? [this.gentleRow(t, h)] : h.sleeping ? [this.sleepRow(t, h, now, { mark: markOf(h) })] : withKids(h, 0, null, true))), 10)
       : []);
     const ownerEls = (a, i, skip = null, grouped = false, name = null) => [

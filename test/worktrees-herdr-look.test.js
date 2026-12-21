@@ -95,3 +95,39 @@ test("agentsHeading counts only the organization the switcher shows", () => {
   assert.deepEqual(agentsHeading(list, "cs"), { count: 1, needs: "1 needs you" });
   assert.deepEqual(agentsHeading(list, "all"), { count: 3, needs: "1 needs you" });
 });
+
+test("collie-sheeps offers Herdr's Look options: sidebar button, space marks and helpers, keeping today's look by default", () => {
+  const o = layout.options ?? {};
+  assert.deepEqual(o.sidebar_button?.choices.map(c => c.value), ["rail", "hide"]);
+  assert.equal(o.sidebar_button.default, "rail");
+  assert.deepEqual(o.space_marks?.choices.map(c => c.value), ["number", "letter"]);
+  assert.equal(o.space_marks.default, "number");
+  assert.deepEqual(o.helpers?.choices.map(c => c.value), ["folded", "show"]);
+  assert.equal(o.helpers.default, "folded");
+  assert.ok(o.pane_gaps, "pane_gaps is gone");
+});
+
+test("helpersShown: the person's own fold wins, else the Helpers option, folded by default", async () => {
+  const { helpersShown } = await import("../worktrees/mods/agents-tree/model.js");
+  assert.equal(helpersShown(undefined, undefined), false);
+  assert.equal(helpersShown(undefined, "folded"), false);
+  assert.equal(helpersShown(undefined, "show"), true);
+  assert.equal(helpersShown(false, "show"), false);
+  assert.equal(helpersShown(true, "folded"), true);
+});
+
+test("railMark: the space's number, or its first letter (a leading emoji whole) with Letter", async () => {
+  const { railMark } = await import("../worktrees/mods/spaces-ws/model.js");
+  assert.equal(railMark("shop", 0, undefined), "1");
+  assert.equal(railMark("shop", 2, "number"), "3");
+  assert.equal(railMark("shop", 2, "letter"), "S");
+  assert.equal(railMark("  notes", 0, "letter"), "N");
+  assert.equal(railMark("🚀 launch", 0, "letter"), "🚀");
+  assert.equal(railMark("", 4, "letter"), "5");
+});
+
+test("railMark keeps a joined or skin-toned emoji whole", async () => {
+  const { railMark } = await import("../worktrees/mods/spaces-ws/model.js");
+  assert.equal(railMark("👩‍💻 dev", 0, "letter"), "👩‍💻");
+  assert.equal(railMark("👍🏽 ok", 0, "letter"), "👍🏽");
+});
