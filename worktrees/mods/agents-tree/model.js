@@ -96,7 +96,7 @@ export function buildTree(list, { org = "all", byPriority = false, extras = [] }
   const projectNode = (p) => {
     const key = `${p.org}/${p.name}`;
     if (!projects.has(key)) {
-      const node = { ...p, orch: null, lead: null, helpers: [], workers: [], main: { background: [] }, checkouts: [], jobs: [], background: [], rank: 0, since: 0, seq: 0 };
+      const node = { ...p, orch: null, lead: null, helpers: [], workers: [], main: { background: [] }, checkouts: [], jobs: [], background: [], gentle: [], rank: 0, since: 0, seq: 0 };
       projects.set(key, node);
       seats.get(p.org).projects.push(node);
     }
@@ -130,7 +130,11 @@ export function buildTree(list, { org = "all", byPriority = false, extras = [] }
     if (sleepingOrch === "workspace") boss ??= x;
     else if (sleepingOrch) seats.get(sleepingOrch).orch ??= x;
     if (sleepingOrch) continue;
-    if (isJob(x.name)) {
+    if (x.gentle) {
+      if (p) projectNode(p).gentle.push(x);
+      else if (root === "workspace") helpers.push(x);
+      else seat.loose.push(x);
+    } else if (isJob(x.name)) {
       if (p) projectNode(p).jobs.push(x);
       else if (root === "workspace") jobs.push(x);
       else seat.jobs.push(x);
@@ -148,7 +152,7 @@ export function buildTree(list, { org = "all", byPriority = false, extras = [] }
   for (const seat of seats.values()) {
     for (const p of seat.projects) leadAndCheckouts(p);
     if (!seat.orch) continue;
-    const atRoot = (x) => (listed.has(x) || x.sleeping) && orgRootOf(x.cwd) === seat.org;
+    const atRoot = (x) => (listed.has(x) || x.sleeping || x.gentle) && orgRootOf(x.cwd) === seat.org;
     seat.helpers = seat.loose.filter(atRoot);
     seat.loose = seat.loose.filter((x) => !atRoot(x));
   }
@@ -181,19 +185,23 @@ function leadAndCheckouts(p) {
   const at = (x) => {
     if (onMain(x)) return p.main;
     const place = placeOf(x.cwd);
-    if (!groups.has(place)) groups.set(place, { place, lead: null, helpers: [], others: [], workers: [], background: [], sleepers: [] });
+    if (!groups.has(place)) groups.set(place, { place, lead: null, helpers: [], others: [], workers: [], background: [], sleepers: [], gentle: [] });
     return groups.get(place);
   };
   for (const a of p.workers) if (!onMain(a)) at(a).workers.push(a);
   for (const b of p.background) if (!b.sleeping) at(b).background.push(b);
   for (const z of sleepers) if (!onMain(z)) at(z).sleepers.push(z);
+  for (const g of p.gentle) if (!onMain(g)) at(g).gentle.push(g);
+  (p.lead ? p.helpers : p.main.background).push(...p.gentle.filter(onMain));
   p.checkouts = [...groups.values()];
   for (const c of p.checkouts) {
     [c.lead = null, ...c.helpers] = [...c.workers, ...recent(c.sleepers)];
     const other = otherProgram(c.lead);
     c.others = c.helpers.filter(other);
     c.helpers = c.helpers.filter((a) => !other(a));
+    (c.lead ? c.helpers : c.background).push(...c.gentle);
     delete c.sleepers;
+    delete c.gentle;
   }
 }
 
@@ -557,4 +565,41 @@ export function agentsHeading(all, org = "all") {
   const list = org === "all" ? all : all.filter((a) => orgOfDir(a.cwd) === org);
   const needs = list.filter((a) => a.status === "blocked").length;
   return { count: list.length, needs: needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : null };
+}
+
+export function waitingOf(items, agents) {
+  const status = new Map((Array.isArray(agents) ? agents : []).map((a) => [a.address, a.status]));
+  const out = new Map();
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!["needs-ok", "blocked"].includes(it?.type) || !status.has(it.terminal) || status.get(it.terminal) === "working") continue;
+    if ((out.get(it.terminal)?.ts ?? -1) >= it.ts) continue;
+    const question = it.card?.question || String(it.text ?? "").split("\n")[0].trim() || it.title || "";
+    out.set(it.terminal, { ts: it.ts, question });
+  }
+  return out;
+}
+
+export function waitTip(name, question, ago) {
+  return `${name} asks · ${ago} ago\n${question}\nClick to answer in its chat`;
+}
+
+export function waitsInSeat(seat, waiting) {
+  const all = [seat?.orch, ...(seat?.helpers ?? []), ...(seat?.loose ?? []), ...(seat?.projects ?? []).flatMap((p) => [p.lead, ...p.workers, ...p.helpers])];
+  return new Set(all.filter((a) => a && waiting?.has(a.address)).map((a) => a.address)).size;
+}
+
+const GENTLE_RPC = /(?:^|\/|\s)gentle-shell --mode rpc(?:\s|$)/;
+const GENTLE_BUSY = 2;
+
+export function gentleSessions(procs) {
+  return [...(procs?.values() ?? [])]
+    .filter((p) => GENTLE_RPC.test(p.command) && !/^\S*(?:zsh|bash|sh|grep)\s/.test(p.command))
+    .map((p) => ({ pid: p.pid, cpu: Math.round((procTotal(procs, p.pid)?.cpu ?? 0) * 10) / 10 }));
+}
+
+export function gentleItems(sessions, cwds) {
+  return (sessions ?? []).filter((s) => cwds?.get(s.pid)).map((s) => ({
+    address: `gentle:${s.pid}`, pid: s.pid, name: null, title: "Gentle Shell", cwd: cwds.get(s.pid), gentle: true,
+    status: s.cpu >= GENTLE_BUSY ? "working" : "idle",
+  }));
 }
