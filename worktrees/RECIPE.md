@@ -66,12 +66,12 @@ go to sleep and come back where they were.
   again every 15 s), the list switches with it; a pick made here stays until
   Collie picks again. Herdr can't move Collie yet:
   Collie reads that file only at start and its core has no workspace endpoint.
-  Beside "Spaces", the link: a quiet grey-green dot and `linked collie` while
-  Collie's core answers (`http://127.0.0.1:4317/api/colors`, every 15 s; the
-  org colors it serves are shared as `workspace.colors`), a grey dot and a
-  muted `collie off` when it doesn't. The tooltip keeps the detail (herding N
-  agents working, or why it's off). Click: Collie to the front (`open -a
-  Collie`, else `open -b com.samiros.collie`), and a new look when off.
+  Beside "Spaces", the link: a quiet grey-green dot and `collie linked`,
+  always (the core is no longer shared, so there is no off state). The org
+  colors Collie's core serves (`http://127.0.0.1:4317/api/colors`, every 15 s)
+  are still shared as `workspace.colors` when it answers. The tooltip says how
+  many agents are working. Click: Collie to the front (`open -a Collie`, else
+  `open -b com.samiros.collie`).
 - **The `+`** (`space-picker`), laid out the way mac-workspace is. On top, the
   Spaces sidebar's workspace switcher (the same pill, tile and menu; Tab and
   shift-Tab cycle Coldsmoke, Arctic Grey, Personal, Other) and a search named

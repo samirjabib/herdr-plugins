@@ -87,7 +87,6 @@ export default class Spaces extends View {
     this.switchClosedAt = 0;
     // The link to Collie: its core's last answer ({ok}, null before the first) and the
     // workspace Collie showed when last read (followCollie).
-    this.link = null;
     this.collieSeen = null;
     if (!checking()) {
       this.refreshLink(cx);
@@ -102,23 +101,16 @@ export default class Spaces extends View {
     cx.timer.every(250, (cx) => this.checkNew(cx));
   }
 
-  // Collie's core, every 15 s and on a click: reachable or not, and the org colors it serves
-  // (shared as "workspace.colors", as agents-tree does). Then what Collie shows now.
   refreshLink(cx) {
     if (this.linking) return;
     this.linking = true;
     cx.spawn(async (cx) => {
-      let next;
       try {
         const r = await fetch(`${CORE}/api/colors`);
-        next = { ok: r.ok };
         const got = r.ok ? (await r.json())?.colors ?? null : null;
         if (got && JSON.stringify(got) !== JSON.stringify(shared("workspace.colors") ?? {})) setShared("workspace.colors", got);
-      } catch {
-        next = { ok: false };
-      }
+      } catch {}
       this.linking = false;
-      if (JSON.stringify(next) !== JSON.stringify(this.link)) { this.link = next; cx.notify(); }
       await this.readCollie(cx);
     });
   }
@@ -427,21 +419,15 @@ export default class Spaces extends View {
         .when(this.switchOpen, (el) => el.content(content)));
   }
 
-  // How the link to Collie is: a quiet dot and "linked collie" beside the title, muted
-  // "collie off" when its core doesn't answer. Click: bring Collie to the front (and look
-  // again when off).
   linkBadge(t) {
     const working = agents().filter((a) => a.status === "working").length;
-    const s = linkStatus(this.link, working);
-    const dot = this.link?.ok ? tint(t.ansi2, "99", t.dim) : t.dim;
+    const s = linkStatus(working);
+    const dot = tint(t.ansi2, "99", t.dim);
     return h_flex().id("collie-link").flex_none().h(22).px(6).gap(5).items_center().rounded(6)
       .text_size(11).text_color(t.dim)
       .cursor_pointer().hover((st) => st.bg(t.hover)).tooltip(s.tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => {
-        if (s.loose || !this.link) this.refreshLink(cx);
-        this.showCollie(cx);
-      })
+      .on_click((_e, cx) => this.showCollie(cx))
       .child(div().size(6).rounded(3).flex_none().bg(dot))
       .child(s.text);
   }
