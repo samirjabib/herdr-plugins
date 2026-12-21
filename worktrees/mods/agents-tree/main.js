@@ -7,7 +7,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, readTextFile, checking } from "herdr";
 import * as fs from "fs/promises";
-import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, agentsHeading, jobInfo, jobRunsOf, jobRunTip, breakaways } from "./model.js";
+import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, agentsHeading, jobInfo, jobRunsOf, jobRunTip, breakaways, waitingOf, waitTip, waitsInSeat, gentleSessions, gentleItems } from "./model.js";
 import { historyUrl, ingestHistory, historyItems, clearDots, liveFlights, flightRows, dotTip, emptyFlights, FLIGHT_MS } from "./flight.js";
 
 function find(node, id) {
@@ -186,7 +186,21 @@ export default class Agents extends View {
     this.pids = {}; // terminal -> its process id (hc get), stable for a terminal's life
     this.facts = new Map(); // project folder -> { branch, worktrees, github, behind, at, behindAt }
     this.bases = new Map(); // project folders the tree shows -> the space to open
+    this.asks = [];
+    this.gentle = [];
+    this.gentleCwd = new Map();
     if (checking()) return;
+    const asks = async (cx) => {
+      const r = await exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" asks --json']).catch(() => null);
+      if (r?.code !== 0) return;
+      let items;
+      try { items = JSON.parse(r.stdout)?.items ?? []; } catch { return; }
+      const next = items.filter((i) => ["needs-ok", "blocked"].includes(i?.type))
+        .map((i) => ({ type: i.type, terminal: i.terminal, ts: i.ts, text: i.text, card: i.card?.question ? { question: i.card.question } : null }));
+      if (JSON.stringify(next) !== JSON.stringify(this.asks)) { this.asks = next; cx.notify(); }
+    };
+    cx.spawn(asks);
+    cx.timer.every(15000, (cx) => cx.spawn(asks));
     cx.timer.every(5000, (cx) => { this.refreshProcs(cx); this.refreshMessages(cx); });
     cx.timer.every(15000, (cx) => this.refreshFacts(cx));
     // The first look soon after start, once the tree has named its projects.
@@ -232,6 +246,7 @@ export default class Agents extends View {
         const ps = await exec("ps", ["-axo", "pid,ppid,pcpu,rss,command"]).catch(() => null);
         if (ps?.code !== 0) return;
         const procs = parsePs(ps.stdout);
+        await this.readGentle(procs, cx);
         const next = new Map();
         for (const a of list) {
           const pid = this.pids[a.address];
@@ -250,6 +265,47 @@ export default class Agents extends View {
         if (JSON.stringify([[...next], [...use]]) !== before) { this.procs = next; this.use = use; cx.notify(); }
       } catch {} finally { this.readingProcs = false; }
     });
+  }
+
+  async readGentle(procs, cx) {
+    const sessions = gentleSessions(procs);
+    const alive = new Set(sessions.map((s) => s.pid));
+    for (const pid of [...this.gentleCwd.keys()]) if (!alive.has(pid)) this.gentleCwd.delete(pid);
+    const missing = sessions.filter((s) => !this.gentleCwd.has(s.pid)).map((s) => s.pid);
+    if (missing.length) {
+      const r = await exec("/usr/sbin/lsof", ["-a", "-d", "cwd", "-Fpn", "-p", missing.join(",")]).catch((e) => e);
+      let pid = null;
+      for (const line of String(r?.stdout ?? "").split("\n")) {
+        if (line.startsWith("p")) pid = Number(line.slice(1));
+        else if (line.startsWith("n") && pid) this.gentleCwd.set(pid, line.slice(1));
+      }
+    }
+    const items = gentleItems(sessions, this.gentleCwd);
+    if (JSON.stringify(items) !== JSON.stringify(this.gentle)) { this.gentle = items; cx.notify(); }
+  }
+
+  gentleRow(t, g) {
+    const folder = String(g.cwd ?? "").replace(/\/+$/, "").split("/").at(-1) || "Gentle Shell";
+    const home = String(g.cwd ?? "").replace(/^\/Users\/[^/]+/, "~");
+    return h_flex().id(`gentle-${g.pid}`).px(8).h(30).flex_none().rounded(8).items_center().gap(7).cursor_pointer()
+      .hover((el) => el.bg(t.hover))
+      .tooltip(`Gentle Shell session in ${home} · ${g.status}\nClick to open Gentle Shell`)
+      .on_click(() => exec("/usr/bin/open", ["-a", "Gentle Shell"]).catch(() => null))
+      .child(svg("mods/agents-tree/gentle.svg").size(14).flex_none().text_color(t.ansi6 ?? MARK.ansi6))
+      .child(h_flex().flex_1().min_w(0).gap(5).items_center()
+        .child(div().min_w(0).truncate().text_color(t.muted).child(folder))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child("Gentle Shell")))
+      .child(this.status(t, g, true));
+  }
+
+  waitDot(t) {
+    const amber = t.warning ?? t.blocked;
+    return div().size(15).flex_none().rounded(8).bg(amber + "26").flex().items_center().justify_center()
+      .child(div().size(8).rounded(4).bg(amber));
+  }
+
+  pathDot(t, id, tip) {
+    return div().id(id).size(5).flex_none().rounded(3).bg((t.warning ?? t.blocked) + "cc").tooltip(tip);
   }
 
   // Each shown project's summary from files (HEAD, config, registered worktrees) every 15 s;
@@ -522,11 +578,12 @@ export default class Agents extends View {
 
   // A worktree's header under its project: a branch glyph and the worktree's name, with its
   // fold. Its agents and background terminals hang under it (main is the project row itself).
-  checkoutRow(t, key, place, count, top) {
+  checkoutRow(t, key, place, count, top, waits = 0) {
     return h_flex().id(key).px(8).h(24).flex_none().rounded(8).items_center().gap(6).text_size(12)
       .tooltip(`Worktree ${place}`)
       .child(svg("mods/workspace-chrome/git-branch.svg").size(12).flex_none().text_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(place))
+      .when(waits > 0, (el) => el.child(this.pathDot(t, `${key}-wdot`, `${waits} waiting on you in ${place}`)))
       .child(this.nodeFold(t, key, count, top));
   }
 
@@ -772,7 +829,11 @@ export default class Agents extends View {
     const lead = p.lead;
     const live = lead && !lead.sleeping ? lead : null;
     const kids = p.workers;
-    const count = kids.length + p.background.filter((x) => x !== lead).length + p.jobs.length;
+    const count = kids.length + p.background.filter((x) => x !== lead).length + p.jobs.length + (p.gentle?.length ?? 0);
+    const waiting = this.waiting ?? new Map();
+    const wait = live ? waiting.get(live.address) : null;
+    const below = [...kids, ...p.helpers].filter((a) => a && a !== lead && waiting.has(a.address)).length;
+    const amber = t.warning ?? t.blocked;
     const top = kids.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
     const space = (live ?? kids[0])?.space;
     const pic = look.folder ? svg("mods/workspace-chrome/folder.svg").size(13).flex_none().text_color(t.dim)
@@ -795,10 +856,10 @@ export default class Agents extends View {
         cx.notify();
       })
       .when(Boolean(live?.focused), (el) => el.bg(t.selected))
-      .tooltip(look.asleep ? sleepTip(lead, ago) : live ? `${p.name} on main${leadTask ? `: ${leadTask}` : ""}. Its worktrees hang under it` : `${p.name}: nothing on main`)
+      .tooltip(wait ? waitTip(p.name, wait.question, duration(now - wait.ts)) : look.asleep ? sleepTip(lead, ago) : live ? `${p.name} on main${leadTask ? `: ${leadTask}` : ""}. Its worktrees hang under it` : `${p.name}: nothing on main`)
       .on_click((_e, cx) => (live ? run("pane.focus", { pane: live.pane }) : look.asleep ? this.wake(lead, cx) : !lead && space && run("space.select", { id: space })))
       .child(pic)
-      .child(div().min_w(0).flex_shrink(1).truncate().text_color(look.dim ? t.dim : idle ? t.muted : t.foreground).child(look.name))
+      .child(div().min_w(0).flex_shrink(1).truncate().text_color(wait ? amber : look.dim ? t.dim : idle ? t.muted : t.foreground).child(look.name))
       .when(Boolean(look.tag), (el) => el.child(placeChip(t, `${key}-main`, look.tag)))
       .when(Boolean(mark), (el) => el.child(mark))
       .when(Boolean(dot), (el) => el.child(dot))
@@ -808,10 +869,12 @@ export default class Agents extends View {
           : div().id(`${key}-${f.kind}`).flex_none().text_color(f.warn ? t.ansi1 : t.dim).tooltip(f.tip).child(f.text)))))
       .when(Boolean(procs), (el) => el.child(procs))
       .when(Boolean(badge), (el) => el.child(badge))
+      .when(below > 0, (el) => el.child(this.pathDot(t, `${key}-wdot`, `${below} waiting on you below`)))
       .when(Boolean(eta), (el) => el.child(this.sleepTag(t, `eta-${live?.address}`, eta, "Auto-sleep puts it to sleep then: its summary goes to Engram and its terminal ends")))
       .when(count > 0, (el) => el.child(this.nodeFold(t, key, count, top)))
       .when(Boolean(history), (el) => el.child(history))
-      .when(Boolean(live), (el) => el.child(this.status(t, live, true)))
+      .when(Boolean(wait), (el) => el.child(div().flex_none().text_size(11).text_color(amber).child(`waiting ${duration(now - wait.ts)}`)))
+      .when(Boolean(live), (el) => el.child(wait ? this.waitDot(t) : this.status(t, live, true)))
       .when(waking, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).frames(["waking", "waking.", "waking..", "waking..."], 300)))
       .when(Boolean(failed), (el) => el.child(failed))
       .when(look.asleep && !waking && hover, (el) => el.child(this.wakeButton(t, lead)))
@@ -862,6 +925,8 @@ export default class Agents extends View {
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();
+    const waiting = waitingOf(this.asks, agents());
+    this.waiting = waiting;
     this.track(list, now);
     this.msgs = clearDots(this.msgs, { focused: focused()?.terminal ?? null, live: list.length ? new Set(list.map((a) => a.address)) : null });
     const termOf = (a) => all.find((x) => x.address === a.address);
@@ -892,12 +957,13 @@ export default class Agents extends View {
       && (isJob(x.name) || !this.listed.has(x.parent) || away.has(x.address)) && !orchOf(x.name))
       // A sleeper whose terminal is live again (just woken) is an agent row, not a zzz.
       .concat((this.sleepers ?? []).filter((z) => !all.some((x) => x.state === "live" && x.name === z.name)))
-      .concat(this.jobRuns ?? []);
+      .concat(this.jobRuns ?? [])
+      .concat(this.gentle ?? []);
     // Background terminals whose CPU and memory the timer reads: extras and agents' kids.
     this.bg = all.filter((x) => x.state === "live" && !this.listed.has(x.address) && !inPanes.has(x.address)).map((x) => x.address);
     const heading = agentsHeading(agents().map((a) => ({ status: a.status, cwd: cwdOf(a) })), org);
     const tree = buildTree(list.map((a) => ({ ...a, name: nameOf(a), cwd: cwdOf(a), rank: rankOf(a) || RANK.idle, since: this.since(a), seq: a.seq ?? 0 })), { org, byPriority, extras });
-    const extraEls = (x) => [x.sleeping ? this.sleepRow(t, x, now) : isJob(x.name) ? this.jobRow(t, x) : this.bgRow(t, x)];
+    const extraEls = (x) => [x.gentle ? this.gentleRow(t, x) : x.sleeping ? this.sleepRow(t, x, now) : isJob(x.name) ? this.jobRow(t, x) : this.bgRow(t, x)];
     const jobsGroup = (id, jobs) => (jobs.length ? [div().id(id).px(8).h(22).flex_none().flex().items_center().text_size(11).text_color(t.dim).child("Jobs"),
       ...jobs.map((j) => this.jobRow(t, j))] : []);
     // Projects whose summary the timer reads, with the space to open.
@@ -976,7 +1042,7 @@ export default class Agents extends View {
     // The Boss's helpers never read as a second Boss.
     if (tree.boss) for (const [k, v] of helperLabels(tree.helpers.filter((a) => !a.sleeping).map((a) => a.address), labels.get(tree.boss.address) ?? tree.boss.title, (k) => labels.get(k))) labels.set(k, v);
     const label = (a) => labels.get(a.address);
-    const helperName = (h) => (h.sleeping ? h.title : label(h));
+    const helperName = (h) => (h.sleeping || h.gentle ? h.title : label(h));
     const badgeOf = (a) => this.helperChip(t, a.address, badges.get(a.address) ?? [], helperName);
     const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
     const seen = {};
@@ -1035,6 +1101,8 @@ export default class Agents extends View {
       const procs = this.procChip(t, a);
       const mark = isPinned ? null : markOf(a);
       const helpers = badgeOf(a);
+      const wait = waiting.get(a.address);
+      const amber = t.warning ?? t.blocked;
       const dot = this.messageDot(t, a.address);
       const history = this.historyButton(t, a.address);
       return this.withHistory(t, a.address, h_flex()
@@ -1056,6 +1124,7 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
+        .when(Boolean(wait), (el) => el.tooltip(waitTip(name, wait.question, duration(now - wait.ts))))
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
@@ -1063,7 +1132,7 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
-          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(wait ? amber : idle ? t.muted : t.foreground).child(name))
           .when(Boolean(where), el => el.child(placeChip(t, `where-${a.address}`, where)))
           .when(Boolean(mark), el => el.child(mark))
           .when(!mark && Boolean(root), el => el.child(h_flex().id(`root-${a.address}`).flex_none().gap(3).items_center().text_size(10.5).text_color(t.dim)
@@ -1078,8 +1147,9 @@ export default class Agents extends View {
         .when(Boolean(history), el => el.child(history))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(Boolean(eta), el => el.child(this.sleepTag(t, `eta-${a.address}`, eta, "Auto-sleep puts it to sleep then: its summary goes to Engram and its terminal ends")))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, true)));
+        .when(Boolean(wait), el => el.child(div().flex_none().text_size(11).text_color(amber).child(`waiting ${duration(now - wait.ts)}`)))
+        .when(!wait && this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
+        .child(wait ? this.waitDot(t) : this.status(t, a, true)));
     };
 
     // A seat that isn't running: "<Org> orchestrator · off", muted; Other has no orchestrator.
@@ -1101,7 +1171,7 @@ export default class Agents extends View {
     // A row's owner (the Boss, an org lead, a worktree's worker), live or asleep, with its helpers
     // unfolded under it when its helper count was clicked; folded they are only that count.
     const helperEls = (owner, helpers) => (owner && helpers?.length && this.helpersOpen.has(owner.address)
-      ? this.branches(t, `help-${owner.address}`, helpers.map((h) => (h.sleeping ? [this.sleepRow(t, h, now, { mark: markOf(h) })] : withKids(h, 0, null, true))), 10)
+      ? this.branches(t, `help-${owner.address}`, helpers.map((h) => (h.gentle ? [this.gentleRow(t, h)] : h.sleeping ? [this.sleepRow(t, h, now, { mark: markOf(h) })] : withKids(h, 0, null, true))), 10)
       : []);
     const ownerEls = (a, i, skip = null, grouped = false, name = null) => [
       ...(a.sleeping ? [this.sleepRow(t, a, now, { name, mark: markOf(a), badge: badgeOf(a) })] : withKids(a, i, skip, grouped)),
@@ -1117,8 +1187,14 @@ export default class Agents extends View {
       if (!count) return head;
       const [first, ...rest] = head;
       const zzz = asleepIn(s);
-      const headRow = h_flex().id(`${key}-head`).items_center().child(div().flex_1().min_w(0).child(first))
+      const waits = waitsInSeat({ ...s, orch: null }, waiting);
+      const seatFolded = this.folded.has(key);
+      const headRow = h_flex().id(`${key}-head`).items_center().gap(6).child(div().flex_1().min_w(0).child(first))
         .when(zzz > 0, (el) => el.child(this.sleepTag(t, `${key}-zzz`, `zzz ${zzz}`, `${zzz} agent${zzz === 1 ? "" : "s"} asleep in ${ORG_LABEL[s.org] ?? s.org}`)))
+        .when(waits > 0 && seatFolded, (el) => el.child(h_flex().id(`${key}-waits`).flex_none().gap(6).items_center()
+          .tooltip(`${waits} agent${waits === 1 ? "" : "s"} in ${ORG_LABEL[s.org] ?? s.org} wait${waits === 1 ? "s" : ""} on you. Unfold to see who`)
+          .child(div().text_size(11).text_color(t.warning ?? t.blocked).child(`${waits} waits on you`)).child(this.waitDot(t))))
+        .when(waits > 0 && !seatFolded, (el) => el.child(this.pathDot(t, `${key}-wdot`, `${waits} waiting on you below`)))
         .child(this.nodeFold(t, key, count, top));
       if (this.folded.has(key)) return [headRow, ...rest];
       // A project's worktrees: one header per worktree, under it its worker (live agents first,
@@ -1126,7 +1202,8 @@ export default class Agents extends View {
       const checkoutEls = (pk, c) => {
         const ck = `${pk}-co-${c.place}`;
         const top = c.workers.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
-        const head = this.checkoutRow(t, ck, c.place, (c.lead ? 1 : 0) + c.helpers.length + c.others.length + c.background.length, top);
+        const waits = [c.lead, ...c.helpers, ...c.others].filter((a) => a && waiting.has(a.address)).length;
+        const head = this.checkoutRow(t, ck, c.place, (c.lead ? 1 : 0) + c.helpers.length + c.others.length + c.background.length, top, waits);
         return this.folded.has(ck) ? [head] : [head, ...this.branches(t, `${ck}-w`,
           [...(c.lead ? [ownerEls(c.lead, 0, null, true)] : []), ...c.others.map((a) => withKids(a, 0, null, true)), ...c.background.map(extraEls)], 10)];
       };
@@ -1155,7 +1232,7 @@ export default class Agents extends View {
       ...(tree.withBoss ? [
         ...(tree.boss ? ownerEls(tree.boss, 0, listedAgents, false, ORG_LABEL.workspace) : [offRow("workspace")]),
         ...this.branches(t, "seat-branch", [jobsGroup("boss-jobs", tree.jobs), ...tree.root.map(extraEls),
-          ...(tree.boss ? [] : tree.helpers.map((h) => (h.sleeping ? [this.sleepRow(t, h, now)] : withKids(h, 0)))), ...tree.seats.map(seatEls)]),
+          ...(tree.boss ? [] : tree.helpers.map((h) => (h.gentle ? [this.gentleRow(t, h)] : h.sleeping ? [this.sleepRow(t, h, now)] : withKids(h, 0)))), ...tree.seats.map(seatEls)]),
       ] : tree.seats.flatMap(seatEls)),
     ];
 
