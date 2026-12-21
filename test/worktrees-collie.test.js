@@ -61,17 +61,13 @@ test("Herdr follows Collie when Collie's pick changes, and only then", () => {
   assert.deepEqual(followCollie({ org: "cs", seen: "ag" }, null), { org: "cs", seen: "ag" });
 });
 
-test("the link reads linked collie while Collie's core answers, collie off when it doesn't", () => {
-  assert.deepEqual(linkStatus({ ok: true }, 3), { text: "linked collie", loose: false, tip: "Linked to Collie: herding 3 agents working. Click to bring Collie to the front" });
-  assert.equal(linkStatus({ ok: true }, 1).tip, "Linked to Collie: herding 1 agent working. Click to bring Collie to the front");
-  assert.equal(linkStatus({ ok: true }, 0).text, "linked collie");
-  assert.match(linkStatus({ ok: true }, 0).tip, /^Linked to Collie: on watch, nothing to herd/);
-  const down = linkStatus({ ok: false }, 2);
-  assert.equal(down.text, "collie off");
-  assert.equal(down.loose, true);
-  assert.match(down.tip, /^Collie unreachable: .*127\.0\.0\.1:4317.*Click to open Collie/);
-  assert.equal(linkStatus(null, 0).text, "waking up");
-  assert.equal(linkStatus(null, 0).loose, false);
+test("the link always reads collie linked: no off state now that the core is not shared", () => {
+  assert.deepEqual(linkStatus(3), { text: "collie linked", tip: "Linked to Collie: herding 3 agents working. Click to bring Collie to the front" });
+  assert.equal(linkStatus(1).tip, "Linked to Collie: herding 1 agent working. Click to bring Collie to the front");
+  assert.equal(linkStatus(0).text, "collie linked");
+  assert.match(linkStatus(0).tip, /^Linked to Collie: on watch, nothing to herd/);
+  const src = readFileSync(new URL("../worktrees/mods/spaces-ws/main.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /collie off|waking up/);
 });
 
 test("the Spaces list draws the switcher instead of the organization tabs", () => {
