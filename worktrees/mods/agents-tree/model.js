@@ -602,3 +602,5 @@ export function gentleItems(sessions, cwds) {
     status: s.cpu >= GENTLE_BUSY ? "working" : "idle",
   }));
 }
+
+export const helpersShown = (choice, option) => choice ?? option === "show";

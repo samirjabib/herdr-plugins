@@ -37,6 +37,16 @@ go to sleep and come back where they were.
   worktree's bar holds the agents and terminals open there (open more with `+`
   to run several on the same branch). The wheel cycles those tabs only. A tab
   outside mac-workspace shows every tab of the space.
+  Tabs that do not fit show Herdr 0.1.21's counter instead of a scrollbar:
+  `‹ N` on the left, `N ›` on the right, and a click lists those tabs (arrows
+  and Enter pick one).
+- **Look options** (Settings › Look while collie-sheeps is active), Herdr's
+  own, each defaulting to today's look: **Sidebar button** (Fold to rail, or
+  Hide: the button then hides the sidebar and a button at the left of the tab
+  bar brings it back wide; `tabs-level` does it), **Space marks** (Number, or
+  Letter: the rail's space tiles show the space's first letter or emoji in its
+  color; `spaces-ws`) and **Helpers** (Folded, or Show: an agent's helpers
+  start as rows in the tree; a fold you click is kept; `agents-tree`).
 - **The Spaces sidebar** (`spaces-ws`). Only the header (the "Spaces" title,
   Collie's link and `+`) and Collie's workspace switcher: the list of spaces
   left the wide sidebar, since the Agents tree below says who runs where and
