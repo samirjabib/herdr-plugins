@@ -38,7 +38,7 @@ test("the tree is Boss -> each org orchestrator -> its projects -> the agents wo
   ];
   const tree = buildTree(list);
   assert.equal(tree.boss.address, "t1");
-  assert.deepEqual(tree.seats.map((s) => s.org), ["cs", "ag", "personal"]);
+  assert.deepEqual(tree.seats.map((s) => s.org), ["cs", "ag"]);
   const agSeat = tree.seats.find((s) => s.org === "ag");
   assert.equal(agSeat.orch.address, "t2");
   assert.deepEqual(agSeat.projects.map((p) => [p.name, p.lead.address, p.workers.map((w) => w.address)]), [["shop", "t3", ["t4"]]]);
@@ -46,8 +46,18 @@ test("the tree is Boss -> each org orchestrator -> its projects -> the agents wo
   const cs = tree.seats.find((s) => s.org === "cs");
   assert.equal(cs.orch, null);
   assert.equal(cs.projects[0].lead.address, "t5");
-  // Personal has neither: an empty off seat (only under All).
-  assert.deepEqual(tree.seats.find((s) => s.org === "personal").projects, []);
+  // Personal has neither: an off seat with nothing under it is not shown.
+  assert.equal(tree.seats.find((s) => s.org === "personal"), undefined);
+});
+
+test("an off org with nothing under it is hidden under All, but shows when picked or once anything runs there", () => {
+  assert.deepEqual(buildTree([]).seats.map((s) => s.org), []);
+  assert.deepEqual(buildTree([], { org: "personal" }).seats.map((s) => s.org), ["personal"]);
+  assert.deepEqual(buildTree([ag("t2", `${R}/cs`, { name: "orch-cs" })]).seats.map((s) => s.org), ["cs"]);
+  assert.deepEqual(buildTree([], { extras: [{ address: "z1", name: "orch-ag", cwd: `${R}/ag`, sleeping: true }] }).seats.map((s) => s.org), ["ag"]);
+  assert.deepEqual(buildTree([ag("t5", `${R}/personal/notes/worktrees/x`)]).seats.map((s) => s.org), ["personal"]);
+  assert.deepEqual(buildTree([], { extras: [{ address: "g1", name: "gentle", cwd: `${R}/personal`, gentle: true }] }).seats.map((s) => s.org), ["personal"]);
+  assert.deepEqual(buildTree([], { extras: [{ address: "j1", name: "job-inbox-cs", cwd: `${R}/cs` }] }).seats.map((s) => s.org), ["cs"]);
 });
 
 test("an org picked shows only that org's orchestrator and agents: the Boss lives under All alone", () => {

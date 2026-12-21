@@ -77,8 +77,7 @@ const byUrgency = (x, y) => y.rank - x.rank || y.since - x.since || y.seq - x.se
 // every agent but the lead, `main` the background terminals in the main checkout ({ background },
 // right under the lead), `checkouts` each worktree's ({ place, lead, helpers, workers, background }:
 // `lead` its first agent, the row, `helpers` the rest; as first met); `loose` the org's agents outside a
-// project. Under All every org seat shows (an off one too) and Other only with agents; an org
-// picked shows only its seat, with no Boss row above it (`withBoss`). Pinned workers leave the tree (orchestrators keep their seat).
+// project. An org picked shows only its seat, with no Boss row above it (`withBoss`). Pinned workers leave the tree (orchestrators keep their seat).
 // byPriority: projects and workers by urgency, then recency; else in the list's order.
 //
 // extras: terminals that are not agents, each { address, name, cwd }: jobs (job-*) and
@@ -156,7 +155,7 @@ export function buildTree(list, { org = "all", byPriority = false, extras = [] }
     seat.helpers = seat.loose.filter(atRoot);
     seat.loose = seat.loose.filter((x) => !atRoot(x));
   }
-  const shown = (s) => (org === "all" ? s.org !== "other" || s.projects.length || s.loose.length || s.jobs.length : s.org === org);
+  const shown = (s) => (org === "all" ? Boolean(s.orch || s.helpers.length || s.projects.length || s.loose.length || s.jobs.length) : s.org === org);
   // withBoss: the Boss row (and its root jobs and helpers) shows only under All; an org picked
   // shows its seat alone, the Boss spans every org (boss-only-all S27).
   return { boss, helpers, pinned, jobs, root: rootTerms, seats: [...seats.values()].filter(shown), withBoss: org === "all" };
