@@ -70,7 +70,7 @@ export function autoSwitchSetting(settings) {
   const value = settings?.autoSwitch === "on" ? "on" : "off";
   return {
     title: "Switch accounts automatically when one runs out",
-    description: `At 95% of the 5-hour or weekly limit, Herdr moves to the Max or Pro account with the most room left. Never to an ${PAY_PER_USE_TAG} account.`,
+    description: `At 95% of the 5-hour or weekly limit, Herdr moves to the Max or Pro account with the most room left. Never to an ${PAY_PER_USE_TAG} account, nor onto extra usage.`,
     value,
     valueLabel: ON_OFF.find((o) => o.value === value).label,
     options: ON_OFF.map((o) => ({ ...o, selected: o.value === value })),

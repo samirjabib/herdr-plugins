@@ -27,7 +27,7 @@ function acct(id, plan, session, weekly, extra = {}) {
     id, label: `${id}@example.com`, email: `${id}@example.com`, org: null, plan, configDir: `/x/${id}`, isDefault: false,
     needsSignIn: false, error: null, errorDetail: null,
     usage: { session: session === null ? null : w(session), weekly: weekly === null ? null : w(weekly), fable: null, monthly: null },
-    credits: null, usageUpdatedAt: NOW - MIN, lastAuthenticatedAt: 1, duplicateOf: null, signedInAs: null, ...extra,
+    credits: null, usageUpdatedAt: NOW - MIN, lastAuthenticatedAt: 1, duplicateOf: null, signedInAs: null, extraUsage: "off", ...extra,
   };
 }
 const docOf = (active, ...accounts) => readAccounts(JSON.stringify({ version: 1, updatedAt: NOW, active, accounts }));

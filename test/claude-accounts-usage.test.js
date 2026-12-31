@@ -1038,3 +1038,23 @@ test("no fake token reaches stdout, stderr or any file the CLI wrote", () => {
   assert.ok(files.some((f) => f.endsWith("/usage-state.json")) && files.some((f) => f.endsWith("/accounts.v1.json")));
   for (const file of files) assert.doesNotMatch(readFileSync(file, "utf8"), LEAK, file);
 });
+
+test("picker-shared-accounts S2: `use` reads an account whose numbers are over an hour old, right after a failed read too, and decides on what it reads now", async () => {
+  const later = (ms) => new Date(Date.now() + ms).toISOString();
+  const window = (percent) => ({ percent, resetsAt: null });
+  for (const [monthly, session, status] of [[null, 10, 0], [window(100), 10, 0], [null, 97, 12]]) {
+    const s = sandbox();
+    writeFileSync(join(s.dirs[B], ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: "ben@example.org", organizationName: "Example Org", hasExtraUsageEnabled: false } }));
+    seed(s, { [B]: { usage: { session: window(5), weekly: window(5), fable: null, monthly }, credits: null, source: "fetch", usageUpdatedAt: Date.now() - 2 * 60 * 60_000, checkedAt: Date.now() - 1000, error: "unavailable", errorDetail: null, needsSignIn: false, failureStreak: 1, retryAt: null, liveAt: null, claim: null, login: { email: "ben@example.org", orgUuid: null } } });
+    const api = await endpoint((req, res) => reply(res, 200, {
+      five_hour: { utilization: session, resets_at: later(60 * 60_000) },
+      seven_day: { utilization: 10, resets_at: later(48 * 60 * 60_000) },
+    }));
+    await withEndpoint(api, async () => {
+      const r = await run(s, ["use", B], { url: api.url });
+      assert.equal(r.status, status, `${JSON.stringify(monthly)} ${session}: ${r.stderr}`);
+      if (status) assert.match(r.stderr, /at its 5-hour limit/);
+      assert.equal(readFileSync(join(s.state, "active"), "utf8"), status ? s.dirs[A] : s.dirs[B]);
+    });
+  }
+});

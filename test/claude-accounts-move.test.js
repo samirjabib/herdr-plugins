@@ -26,7 +26,7 @@ const LAPSED = "1a1a1a1a-7777-4777-8777-777777777777"; // Max, needs sign-in
 const account = (id, email, plan, extra = {}) => ({
   id, label: email, email, org: null, plan, configDir: `/p/${id}/home`, isDefault: false, needsSignIn: false,
   error: null, errorDetail: null, usage: { session: null, weekly: null, fable: null, monthly: null }, credits: null,
-  usageUpdatedAt: null, lastAuthenticatedAt: null, duplicateOf: null, signedInAs: null, ...extra,
+  usageUpdatedAt: null, lastAuthenticatedAt: null, duplicateOf: null, signedInAs: null, extraUsage: "off", ...extra,
 });
 const DOC = readAccounts(JSON.stringify({
   version: 1,
@@ -89,6 +89,26 @@ test("moveModel: no terminal to move says so and lists nothing", () => {
   const m = moveModel({ accounts: DOC, target: null, on: null });
   assert.deepEqual(m.rows, []);
   assert.equal(m.error, "Click a Claude terminal first, then choose Move this session to….");
+});
+
+test("picker-shared-accounts S2: an account with extra usage on, unread, or at its limit is listed with the reason and can't be picked", () => {
+  for (const [extra, hint] of [
+    [{ extraUsage: "on" }, "Extra usage is on"],
+    [{ extraUsage: null }, "Extra usage can't be read"],
+    [{ usage: { session: null, weekly: { percent: 98, resetsAt: Date.now() + 60_000 }, fable: null, monthly: null } }, "At its weekly limit"],
+  ]) {
+    const accounts = { ...DOC, accounts: DOC.accounts.map((a) => (a.id === BEN ? { ...a, ...extra } : a)) };
+    const row = moveModel({ accounts, target: T1, on: ON_ANA }).rows.find((r) => r.id === BEN);
+    assert.deepEqual([row.disabled, row.hint], [true, hint]);
+    assert.deepEqual(moveStep({ accounts, target: T1, on: ON_ANA, pending: null }, { type: "pick", id: BEN }), { pending: null, run: null });
+  }
+});
+
+test("picker-shared-accounts S1: a terminal in an org lists only that org's accounts, and picks no other", () => {
+  const on = { ...ON_ANA, accounts: [ANA, BEN] };
+  assert.deepEqual(moveModel({ accounts: DOC, target: T1, on }).rows.map((r) => r.id), [BEN]);
+  assert.deepEqual(moveStep({ accounts: DOC, target: T1, on, pending: null }, { type: "pick", id: ENT }), { pending: null, run: null });
+  assert.deepEqual(moveModel({ accounts: DOC, target: T1, on: { ...ON_ANA, accounts: [] } }).rows, []);
 });
 
 test("moveStep: a subscription account runs `resume` on this terminal at once, never `use`", () => {

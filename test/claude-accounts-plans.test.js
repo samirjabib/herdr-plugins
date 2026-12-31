@@ -21,7 +21,7 @@ const SPEND_ONLY = { session: null, weekly: null, fable: null, monthly: w(12) };
 function docWith(plan, usage, active = "a1") {
   const account = {
     id: "a1", email: "me@example.com", plan, configDir: "/x/a1", needsSignIn: false, error: null,
-    usage, credits: null, usageUpdatedAt: NOW - 60_000, lastAuthenticatedAt: 1,
+    usage, credits: null, usageUpdatedAt: NOW - 60_000, lastAuthenticatedAt: 1, extraUsage: "off",
   };
   const other = { ...account, id: "b2", email: "other@example.com", plan: "Pro", configDir: "/x/b2" };
   return readAccounts(JSON.stringify({ version: 1, active, accounts: [account, other] }));

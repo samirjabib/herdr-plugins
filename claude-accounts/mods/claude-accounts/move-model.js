@@ -20,6 +20,7 @@
 
 import { accountsList, accountLabel } from "./accounts-model.js";
 import { PAY_PER_USE_TAG, isPayPerUse, payPerUsePrompt } from "./switch-model.js";
+import { blockedLabel, withLoginNumbers } from "./quota-gate.js";
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v) => (typeof v === "string" && v.trim() !== "" ? v : null);
@@ -54,7 +55,9 @@ function candidates(accounts, on) {
   const list = accountsList(accounts);
   const active = str(isObject(accounts) ? accounts.active : null) ?? "default";
   const here = str(on?.account) ?? (on ? null : active);
+  const allowed = Array.isArray(on?.accounts) ? new Set(on.accounts) : null;
   return list.filter((a) => {
+    if (allowed && !allowed.has(a.id)) return false;
     const isDefault = a.isDefault === true || a.id === "default";
     if (isDefault && active !== "default") return false;
     return a.id !== here;
@@ -62,7 +65,9 @@ function candidates(accounts, on) {
 }
 
 const findCandidate = (state, id) => candidates(state.accounts, state.on).find((a) => a.id === id) ?? null;
-const canMoveTo = (a) => Boolean(a) && a.needsSignIn !== true;
+const refusalHint = (a, accounts) =>
+  a.needsSignIn === true ? SIGN_IN_HINT : blockedLabel(withLoginNumbers(accountsList(accounts)).find((x) => x.id === a.id));
+const canMoveTo = (a, accounts) => Boolean(a) && !refusalHint(a, accounts);
 
 // S3's confirmation, for this one session: switch-model's question in its
 // session scope, so a move and a switch say the same thing about the cost.
@@ -85,8 +90,8 @@ export function moveModel({ accounts, target = null, on = null, pending = null, 
       label: isDefault ? "System default" : (str(a.email) ?? str(a.label) ?? "Claude account"),
       plan: str(a.plan),
       tag: isPayPerUse(a) ? PAY_PER_USE_TAG : null,
-      disabled: !canMoveTo(a),
-      hint: canMoveTo(a) ? null : SIGN_IN_HINT,
+      disabled: !canMoveTo(a, accounts),
+      hint: refusalHint(a, accounts),
     };
   });
   const asked = pending ? findCandidate({ accounts, on }, pending) : null;
@@ -110,11 +115,11 @@ export function moveStep(state, event) {
   if (event.type === "cancel") return none;
   if (event.type === "confirm") {
     const a = s.pending ? findCandidate(s, s.pending) : null;
-    return canMoveTo(a) ? { pending: null, run: moveArgs(terminal, a.id) } : none;
+    return canMoveTo(a, s.accounts) ? { pending: null, run: moveArgs(terminal, a.id) } : none;
   }
   if (event.type !== "pick") return none;
   const a = findCandidate(s, event.id);
-  if (!canMoveTo(a)) return none;
+  if (!canMoveTo(a, s.accounts)) return none;
   if (isPayPerUse(a)) return { pending: a.id, run: null };
   return { pending: null, run: moveArgs(terminal, a.id) };
 }

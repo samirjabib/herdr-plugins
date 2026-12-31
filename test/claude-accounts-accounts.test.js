@@ -53,8 +53,8 @@ const B = "bbbbbbbb-2222-4222-8222-222222222222";
 const C = "cccccccc-3333-4333-8333-333333333333";
 const ORG_A = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const ORG_B = "e4eaaaf2-d142-11e1-b3e4-080027620cdd";
-const ANA = { emailAddress: "ana@example.com", organizationName: "Example Org", organizationUuid: ORG_A };
-const BEN = { emailAddress: "ben@example.org", organizationName: "Acme", organizationUuid: ORG_B };
+const ANA = { emailAddress: "ana@example.com", organizationName: "Example Org", organizationUuid: ORG_A, hasExtraUsageEnabled: false };
+const BEN = { emailAddress: "ben@example.org", organizationName: "Acme", organizationUuid: ORG_B, hasExtraUsageEnabled: false };
 
 // ── The sandbox ────────────────────────────────────────────────────────────
 
@@ -202,6 +202,12 @@ const listJson = (s) => {
   assert.equal(r.status, 0, `stdout: ${r.stdout}\nstderr: ${r.stderr}`);
   return JSON.parse(r.stdout);
 };
+function seedQuota(s, ...ids) {
+  const now = Date.now();
+  const window = { percent: 5, resetsAt: now + 3 * 60 * 60_000 };
+  const entry = { usage: { session: window, weekly: window, fable: null, monthly: null }, source: "fetch", usageUpdatedAt: now, checkedAt: now };
+  writeFileSync(join(s.state, "usage-state.json"), JSON.stringify({ version: 1, accounts: Object.fromEntries(ids.map((id) => [id, entry])) }));
+}
 const byId = (doc, id) => doc.accounts.find((a) => a.id === id);
 
 // ── The Orca import (D3) ───────────────────────────────────────────────────
@@ -391,6 +397,11 @@ test("a folder signed in as someone else: `use` refuses it with 5, and signing i
   assert.equal(signed.status, 0, signed.stderr);
   const a = byId(listJson(s), A);
   assert.deepEqual([a.label, a.email, a.org, a.signedInAs, a.needsSignIn], ["ana.new@example.com", "ana.new@example.com", "New Org", null, false]);
+  seedQuota(s, A);
+  assert.equal(s.cli(["use", A]).status, 12, "a login that never said whether extra usage is on takes no session");
+  const file = join(dir, ".claude.json");
+  const signedIn = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...signedIn, oauthAccount: { ...signedIn.oauthAccount, hasExtraUsageEnabled: false } }));
   assert.equal(s.cli(["use", A]).status, 0);
 });
 
@@ -480,6 +491,7 @@ test("use writes the account's exact config dir (spaces, no trailing slash, no n
   listJson(s);
   assert.match(dirA, / /, "the fixture path has a space (Application Support)");
 
+  seedQuota(s, A);
   s.cli(["use", A]);
   assert.equal(s.read("active"), dirA);
   assert.ok(!s.read("active").endsWith("/") && !s.read("active").endsWith("\n"));
@@ -492,6 +504,7 @@ test("use writes the account's exact config dir (spaces, no trailing slash, no n
   // A registry string is used as written, never normalized.
   const odd = signedInDir(join(s.box, "odd  place", "Ünïcode dir", "home"), BEN);
   writeFileSync(join(s.state, "accounts.json"), JSON.stringify([{ id: C, email: "ben@example.org", org: "Acme", orgUuid: ORG_B, configDir: odd, lastAuthenticatedAt: null, source: "herdr" }]));
+  seedQuota(s, C);
   s.cli(["use", C]);
   assert.equal(s.read("active"), odd);
 });
@@ -505,9 +518,11 @@ test("use to another account starts reading its usage at once, without waiting f
   const state = () => (existsSync(join(s.state, "usage-state.json")) ? JSON.parse(s.read("usage-state.json")).accounts ?? {} : {});
 
   // The same account: nothing to read.
+  seedQuota(s, A, B);
+  const seeded = state();
   assert.equal(s.cli(["use", A]).status, 0);
   await sleep(1500);
-  assert.deepEqual(Object.keys(state()), []);
+  assert.deepEqual(state(), seeded);
 
   // A read that lasts until keychain.mjs gives up on the Keychain, 3 s, and
   // says so: `use` is back long before that.
@@ -519,7 +534,7 @@ test("use to another account starts reading its usage at once, without waiting f
   const deadline = Date.now() + 30_000;
   while (!read() && Date.now() < deadline) await sleep(100);
   assert.ok(read(), `B's usage was read: ${JSON.stringify(state()[B])}`);
-  assert.equal(state()[A], undefined, "only the new account's");
+  assert.deepEqual(state()[A].usageUpdatedAt, seeded[A].usageUpdatedAt, "only the new account's");
 });
 
 test("use reads the new account even right after another read of it, which a plain --refresh wouldn't (D22, Orca's force)", async () => {
@@ -535,6 +550,11 @@ test("use reads the new account even right after another read of it, which a pla
   await sleep(50);
   assert.equal(s.cli(["usage", "--refresh", "--account", B, "--json"]).status, 0);
   assert.equal(checkedAt(), before, "the floor holds a plain --refresh");
+  const numbers = JSON.parse(s.read("usage-state.json"));
+  seedQuota(s, B);
+  const seeded = JSON.parse(s.read("usage-state.json"));
+  Object.assign(seeded.accounts[B], { checkedAt: numbers.accounts[B].checkedAt });
+  writeFileSync(join(s.state, "usage-state.json"), JSON.stringify(seeded));
 
   assert.equal(s.cli(["use", B, "--json"]).status, 0);
   const deadline = Date.now() + 30_000;
@@ -849,6 +869,8 @@ test("a rebuild that changes nothing leaves accounts.v1.json alone (same inode, 
   const s = sandbox();
   orcaProfile(s.home, A, ANA);
   orcaDb(s.home, { claudeManagedAccounts: [orcaRow(A, ANA, 1)], activeClaudeManagedAccountId: A });
+  listJson(s);
+  seedQuota(s, A);
   listJson(s);
   const file = join(s.state, "accounts.v1.json");
   const old = new Date(Date.now() - 60_000);
