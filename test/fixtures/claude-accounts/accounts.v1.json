@@ -20,7 +20,9 @@
       "lastAuthenticatedAt": null,
       "duplicateOf": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
       "signedInAs": null,
-      "extraUsage": "off"
+      "extraUsage": "off",
+      "granted": true,
+      "exhaustedUntil": null
     },
     {
       "id": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
@@ -44,7 +46,9 @@
       "lastAuthenticatedAt": 1793300000000,
       "duplicateOf": null,
       "signedInAs": null,
-      "extraUsage": "off"
+      "extraUsage": "off",
+      "granted": true,
+      "exhaustedUntil": null
     },
     {
       "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
@@ -68,7 +72,9 @@
       "lastAuthenticatedAt": 1793658301633,
       "duplicateOf": null,
       "signedInAs": null,
-      "extraUsage": "off"
+      "extraUsage": "off",
+      "granted": true,
+      "exhaustedUntil": null
     }
   ]
 }

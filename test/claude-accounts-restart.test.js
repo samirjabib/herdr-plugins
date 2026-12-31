@@ -2265,3 +2265,26 @@ test("picker-shared-accounts S2: an account that fills up while its restart wait
   assert.ok(alive(t1.pid) && alive(t2.pid), "Claude was never stopped");
   assert.deepEqual(s.typed(), []);
 });
+
+test("picker-shared-accounts S1: `terminal` names the accounts its org may use, and `resume` refuses any other (12)", () => {
+  const s = sandbox({ active: A, workspace: true });
+  const ws = join(s.box, "ws");
+  mkdirSync(join(ws, "harness"), { recursive: true });
+  const grant = (orgs) => writeFileSync(join(ws, "harness", "providers.tsv"), `name\tlogin\torgs\nb\t${s.loginOf(B).emailAddress.split("@")[0]}\t${orgs}\na\t${s.loginOf(A).emailAddress.split("@")[0]}\tag\n`);
+  writeFileSync(join(ws, "harness", "claude-profiles.tsv"), `name\torg\tdir\tdefault\ncs\tcs\t~/.claude\tyes\nag\tag\t${s.dirs[A]}\tyes\nb\tag\t${s.dirs[B]}\tno\n`);
+  for (const rel of ["ag/shop/main", "cs/site/main"]) mkdirSync(join(ws, rel), { recursive: true });
+  const t1 = s.term("t1", { on: A, cwd: join(ws, "ag/shop/main") });
+  const t2 = s.term("t2", { on: A, cwd: join(ws, "cs/site/main") });
+  grant("cs");
+  assert.deepEqual(s.json(["terminal", "t1"]).accounts, [A]);
+  for (const [t, said] of [["t1", /not one of ag's accounts/], ["t2", /not one of cs's accounts/]]) {
+    const r = s.cli(["resume", "--terminal", t, "--account", B]);
+    assert.equal(r.status, 12, r.stderr);
+    assert.match(r.stderr, said);
+  }
+  assert.deepEqual(s.queue(), []);
+  assert.ok(alive(t1.pid) && alive(t2.pid));
+  grant("cs,ag");
+  assert.deepEqual(s.json(["terminal", "t1"]).accounts, [A, B]);
+  assert.equal(s.cli(["resume", "--terminal", "t2", "--account", B]).status, 12, "ag's folder is never cs's, whatever the grant");
+});

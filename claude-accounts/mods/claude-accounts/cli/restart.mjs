@@ -158,9 +158,9 @@ import { FILES, cliPath, defaultConfigDir, sleepingFile, stateHome } from "./pat
 import { failure, isAlive, readJson, render, withLock, writeAtomic } from "./files.mjs";
 import { knownAccounts, readSettings, sameEmail } from "./accounts.mjs";
 import { contractUsage } from "./usage.mjs";
-import { refusalOf, refusedText, requireQuota } from "./gate.mjs";
+import { EXIT_REFUSED, refusalOf, refusedText, requireQuota } from "./gate.mjs";
 import { dialogQuestion } from "./dialog.mjs";
-import { orgOfCwd } from "./orgs.mjs";
+import { orgOfCwd, poolAt } from "./orgs.mjs";
 import { HC_SEND_TIMEOUT_MS, getTerminal, hasTranscript, hc, inspectTerminal, isIdle, lastPrompt, lastTurn, listClaudeTerminals } from "./terminals.mjs";
 
 // Milliseconds. poll: how often a loop re-reads its terminal; shell and
@@ -1341,7 +1341,13 @@ export async function resume(args) {
     throw failure(noConversation(terminalId, found.sessionId), 2);
   }
 
-  if (found.account !== account.id) await requireQuota(home, account.id, labelOf(known, account.id));
+  if (found.account !== account.id) {
+    const pool = await poolAt(found.cwd, known.accounts);
+    if (pool && !pool.ids.has(account.id)) {
+      throw failure(refusedText(labelOf(known, account.id), `not one of ${pool.org}'s accounts (Collie Settings, Claude accounts)`), EXIT_REFUSED);
+    }
+    await requireQuota(home, account.id, labelOf(known, account.id));
+  }
 
   const job = await underLock(home, known, t, async (doc, now) => {
     // Another resume queued since the lookup above (two at once): the same

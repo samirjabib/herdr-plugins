@@ -104,6 +104,13 @@ test("picker-shared-accounts S2: an account with extra usage on, unread, or at i
   }
 });
 
+test("picker-shared-accounts S1: a terminal in an org lists only that org's accounts, and picks no other", () => {
+  const on = { ...ON_ANA, accounts: [ANA, BEN] };
+  assert.deepEqual(moveModel({ accounts: DOC, target: T1, on }).rows.map((r) => r.id), [BEN]);
+  assert.deepEqual(moveStep({ accounts: DOC, target: T1, on, pending: null }, { type: "pick", id: ENT }), { pending: null, run: null });
+  assert.deepEqual(moveModel({ accounts: DOC, target: T1, on: { ...ON_ANA, accounts: [] } }).rows, []);
+});
+
 test("moveStep: a subscription account runs `resume` on this terminal at once, never `use`", () => {
   const r = moveStep({ accounts: DOC, target: T1, on: ON_ANA, pending: null }, { type: "pick", id: BEN });
   assert.deepEqual(r, { pending: null, run: ["resume", "--terminal", "t1", "--account", BEN, "--json"] });

@@ -62,6 +62,8 @@ change without notice.
 | `duplicateOf` | string or null | System default only: the id of a saved account saved with the same email (Orca's "System default is signed in as …, which is also a saved account" notice). Null on every other account. |
 | `signedInAs` | string or null | The email its folder is signed in as, when that's another login than the saved one (a `/login` inside its Claude changes it without telling anyone); null otherwise, and always for System default. While it's set the account keeps its `label` and `email`, `needsSignIn` is true, and `usage`, `credits`, `error`, `errorDetail` and `usageUpdatedAt` are empty, because those numbers aren't this account's. |
 | `extraUsage` | `"on"`, `"off"` or null | Whether its login may spend extra usage, from `hasExtraUsageEnabled` in the `.claude.json` of every folder signed in to it: `"on"` when any says so and no newer read of the same organization says off; null when its own folder doesn't say. Added in place, so version stays 1. |
+| `granted` | boolean | False when mac-workspace's `harness/providers.tsv` grants its login to no org that could use its folder: Samir grants it in Collie Settings, Claude accounts. Added in place, so version stays 1. |
+| `exhaustedUntil` | number or null | When the mark mac-workspace left on its login or folder (`~/.local/state/mac-workspace/claude-providers.json`) ends; null with none or once it ended. Added in place, so version stays 1. |
 
 The windows: `session` is the 5-hour limit, `weekly` the 7-day limit on all
 models, `fable` the weekly Fable limit, and `monthly` the monthly spend
@@ -130,7 +132,7 @@ The account a Herdr terminal (`t12`, as `hc ls` names it) is running Claude
 on:
 
 ```text
-{"account": "<id>" | "default" | null, "sessionId": "<Claude session id>", "status": "busy" | "idle", "resumable": true | false}
+{"account": "<id>" | "default" | null, "sessionId": "<Claude session id>", "status": "busy" | "idle", "resumable": true | false, "accounts": ["<id>", …]}
 ```
 
 It's read live from Claude's own session file (`<configDir>/sessions/<pid>.json`
@@ -141,6 +143,8 @@ missing or isn't running Claude exits 3; one whose Claude has no session file
 yet exits 2. When hc itself fails, it exits 1. `status` is `idle` when
 Claude's session file says idle, and `busy` otherwise.
 
+`accounts` lists the accounts the terminal's org may use; it is missing when the
+terminal is in no org or mac-workspace lists no accounts.
 `resumable` is true when the session's transcript exists
 (`<configDir>/projects/*/<sessionId>.jsonl`, links followed), so `claude
 --resume` can continue it. A Claude that hasn't saved a message yet (just
@@ -180,10 +184,11 @@ still holds its own login, and `needsSignIn` is true from the last usage
 read) is selected, as in Orca, and its card asks you to sign in again, while
 `resume` to it exits 5.
 
-An account that can't take a session exits 12 and nothing changes: at 95% or
-more of any window, with extra usage on, or whose extra usage setting or quota
+An account that can't take a session exits 12 and nothing changes: not granted
+to its org, marked exhausted by mac-workspace, at 95% or more of any window
+(its email in another organization counts too), with extra usage on, or whose extra usage setting or quota
 (no reading in the last hour, tried once more now) can't be read. `resume`
-refuses it too, and a restart already waiting checks again right before it
+refuses it too, and one outside the pool of the terminal's org, and a restart already waiting checks again right before it
 stops Claude: it ends `failed` with Claude untouched.
 
 When the owner turns the automatic switch on, the plugin switches through
@@ -304,7 +309,7 @@ ended), and 7 for an unknown job. With `--json` it prints the job's status.
 | 9 | Job failed |
 | 10 | Job cancelled |
 | 11 | `resume`: the terminal already has a live job to another account; cancel it or wait for it |
-| 12 | `use`, `resume`: the account is at its limit, has extra usage on, or its quota or extra usage setting can't be read |
+| 12 | `use`, `resume`: the account is not granted to the org, is exhausted or at its limit, has extra usage on, or its quota or extra usage setting can't be read |
 | 64 | Bad usage: an unknown command or flag, a missing argument (sysexits `EX_USAGE`) |
 | 75 | Still running, under `--wait` (sysexits `EX_TEMPFAIL`) |
 

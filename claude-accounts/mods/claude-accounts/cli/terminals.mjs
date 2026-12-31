@@ -79,6 +79,7 @@ import { parseArgs } from "node:util";
 import { defaultConfigDir, orcaRoots, profilesHome, stateHome } from "./paths.mjs";
 import { failure, render } from "./files.mjs";
 import { knownAccounts } from "./accounts.mjs";
+import { poolAt } from "./orgs.mjs";
 
 // hc get and hc ls answer at once; hc send waits for a person to pause.
 const HC_TIMEOUT_MS = 10_000;
@@ -498,16 +499,19 @@ export async function terminal(args) {
   const { values, positionals } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true, allowPositionals: true });
   if (positionals.length !== 1 || !positionals[0]) throw failure("usage: claude-accounts terminal <t> [--json]", 64);
   const [t] = positionals;
-  const found = await inspectTerminal(t, await knownAccounts(stateHome()));
+  const known = await knownAccounts(stateHome());
+  const found = await inspectTerminal(t, known);
   if (found.kind === "unreadable") throw failure(`couldn't read terminal ${t} (${found.error})`);
   if (found.kind === "missing") throw failure(`terminal ${t} is missing`, 3);
   if (found.kind === "notClaude") throw failure(`terminal ${t} isn't running Claude`, 3);
   if (found.kind === "noSession") throw failure(`Claude in terminal ${t} has no session file yet`, 2);
+  const pool = await poolAt(found.cwd, known.accounts);
   const out = {
     account: found.account,
     sessionId: found.sessionId,
     status: found.session === "idle" ? "idle" : "busy",
     resumable: await hasTranscript(found.configDir, found.sessionId),
+    ...(pool ? { accounts: [...pool.ids] } : {}),
   };
   process.stdout.write(
     values.json

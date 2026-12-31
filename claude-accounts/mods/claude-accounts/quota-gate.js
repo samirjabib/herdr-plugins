@@ -5,20 +5,34 @@ export const LIMIT_LINE = 95;
 export const READING_MS = 60 * 60_000;
 export const EXTRA_ON = "extra usage is on";
 export const EXTRA_UNREAD = "extra usage can't be read";
+export const NOT_GRANTED = "not granted in Collie Settings";
 export const QUOTA_UNREAD = "plan quota can't be read";
 
 const WINDOW_NAMES = Object.freeze({ session: "5-hour", weekly: "weekly", fable: "Fable weekly", monthly: "monthly spend" });
 
 const emailKey = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
 const sameLogin = (a, b) => emailKey(a.email) !== "" && emailKey(a.email) === emailKey(b.email) && (a.org ?? null) === (b.org ?? null);
+const sameEmail = (a, b) => emailKey(a.email) !== "" && emailKey(a.email) === emailKey(b.email);
 const hasRead = (a) => isNumber(a?.usageUpdatedAt) && a.usageUpdatedAt > 0;
 
+function otherOrganizations(account, accounts) {
+  const newest = new Map();
+  for (const b of accounts) {
+    if (b === account || b.signedInAs || !hasRead(b) || !sameEmail(account, b) || sameLogin(account, b)) continue;
+    const key = b.org ?? null;
+    if (!newest.has(key) || b.usageUpdatedAt > newest.get(key).usageUpdatedAt) newest.set(key, b);
+  }
+  return [...newest.values()].map((b) => b.usage);
+}
+
 export function withLoginNumbers(accounts) {
-  return accounts.map((a) => {
-    if (a.signedInAs || !a.email) return a;
+  return accounts.map((account) => {
+    if (account.signedInAs || !account.email) return account;
+    const elsewhere = otherOrganizations(account, accounts);
+    const a = elsewhere.length > 0 ? { ...account, elsewhere } : account;
     let best = hasRead(a) ? a : null;
     for (const b of accounts) {
-      if (b === a || b.signedInAs || !hasRead(b) || !sameLogin(a, b)) continue;
+      if (b === account || b.signedInAs || !hasRead(b) || !sameLogin(a, b)) continue;
       if (!best || b.usageUpdatedAt > best.usageUpdatedAt) best = b;
     }
     if (!best || best === a) return a;
@@ -45,12 +59,22 @@ export function extraUsageOf(login, settings) {
 }
 
 function windowAtLimit(account, now) {
-  for (const [key, name] of Object.entries(WINDOW_NAMES)) {
-    const win = account.usage?.[key];
-    if (!isNumber(win?.percent) || win.percent < LIMIT_LINE) continue;
-    if (!isNumber(win.resetsAt) || win.resetsAt > now) return name;
+  for (const usage of [account.usage, ...(account.elsewhere ?? [])]) {
+    for (const [key, name] of Object.entries(WINDOW_NAMES)) {
+      const win = usage?.[key];
+      if (!isNumber(win?.percent) || win.percent < LIMIT_LINE) continue;
+      if (!isNumber(win.resetsAt) || win.resetsAt > now) return name;
+    }
   }
   return null;
+}
+
+function untilText(at, now) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const d = new Date(at);
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
 }
 
 const quotaIsRead = (account, now) =>
@@ -58,8 +82,10 @@ const quotaIsRead = (account, now) =>
   Object.keys(WINDOW_NAMES).some((key) => isNumber(account.usage?.[key]?.percent));
 
 export function refusal(account, now = Date.now()) {
+  if (account?.granted === false) return NOT_GRANTED;
   if (!isObject(account) || (account.extraUsage !== "on" && account.extraUsage !== "off")) return EXTRA_UNREAD;
   if (account.extraUsage === "on") return EXTRA_ON;
+  if (isNumber(account.exhaustedUntil) && account.exhaustedUntil > now) return `exhausted until ${untilText(account.exhaustedUntil, now)}`;
   const full = windowAtLimit(account, now);
   if (full) return `at its ${full} limit`;
   return quotaIsRead(account, now) ? null : QUOTA_UNREAD;

@@ -1405,3 +1405,68 @@ test("picker-shared-accounts S2: the picker and Manage Accounts say why an accou
     assert.deepEqual([listed.hint, listed.canSelect], [said, said === null], JSON.stringify(extra));
   }
 });
+
+function markExhausted(s, marks) {
+  const dir = join(s.home, ".local", "state", "mac-workspace");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "claude-providers.json"), JSON.stringify(marks));
+}
+
+function sharedPair(s, grants = ["cs,ag,personal", "ag,personal"]) {
+  accounts(s, [], null);
+  const own = profileDir(s, "ag-dev", "dev96@gmail.com");
+  const other = profileDir(s, "ag-use", "useclaude@gmail.com");
+  orgRows(s, [["ag", "ag", own, "yes"], ["ag-use", "ag", other, "no"]]);
+  providerRows(s, [["use", "useclaude", grants[0]], ["dev", "dev96", grants[1]]]);
+  writeFileSync(join(s.state, "active.ag"), own);
+  s.cli(["settings", "set", "autoSwitch", "on"]);
+  seedUsage(s, { "tsv:ag": [97, 40], "tsv:ag-use": [5, 5] });
+  return { own, other };
+}
+
+test("picker-shared-accounts S2: an account mac-workspace marked exhausted, by provider or by folder, takes no session until the mark ends", () => {
+  for (const [marksOf, refused] of [
+    [() => ({ use: { exhausted_until: "2099-01-01T00:00" } }), true],
+    [(d) => ({ _logins: { [realpathSync(d.other)]: { exhausted_until: "2099-01-01T00:00" } } }), true],
+    [() => ({ use: { exhausted_until: "2020-01-01T00:00" } }), false],
+    [() => ({ dev: { exhausted_until: "2099-01-01T00:00" } }), false],
+    [() => ({ use: "broken", _logins: [] }), false],
+  ]) {
+    const s = sandbox({ workspace: true });
+    const dirs = sharedPair(s);
+    const marks = marksOf(dirs);
+    markExhausted(s, marks);
+    const label = JSON.stringify(marks);
+    const auto = JSON.parse(s.cli(["auto-switch", "check", "--json"]).stdout);
+    assert.equal(auto.orgs.find((o) => o.org === "ag").action, refused ? "stay" : "switch", label);
+    assert.equal(s.read("active.ag"), refused ? dirs.own : dirs.other, label);
+    const r = s.cli(["use", "tsv:ag-use"]);
+    assert.equal(r.status, refused ? 12 : 0, `${label}: ${r.stderr}`);
+    if (refused) assert.match(r.stderr, /exhausted until 2099-01-01 00:00/);
+  }
+});
+
+test("picker-shared-accounts S2: one email at its limit in another organization takes no session here either, as mac-workspace reads it", () => {
+  const here = acct("a", "Max 5x", 10, 10, { email: "same@x.io", org: "One" });
+  const there = acct("b", "Max 5x", 100, 10, { email: "same@x.io", org: "Two" });
+  const said = (...list) => refusal(withLoginNumbers(list).find((a) => a.id === "a"), NOW);
+  assert.equal(said(here, there), "at its 5-hour limit");
+  assert.equal(said(here, { ...there, usage: { ...there.usage, session: { percent: 100, resetsAt: NOW - MIN } } }), null, "a window past its reset is empty");
+  assert.equal(said(here, { ...there, signedInAs: "else@x.io" }), null);
+  assert.equal(said(here, { ...there, email: "other@x.io" }), null);
+  assert.equal(pickAutoSwitch(docOf("m1", acct("m1", "Max 5x", 97, 40), here, there), { now: NOW }).action, "stay");
+});
+
+test("picker-shared-accounts S1: an account whose org lost its grant can't be picked by hand: listed with the reason, `use` refuses it (12)", () => {
+  const s = sandbox({ workspace: true });
+  const dirs = sharedPair(s, ["cs", "ag,personal"]);
+  const r = s.cli(["use", "tsv:ag-use"]);
+  assert.equal(r.status, 12, r.stderr);
+  assert.match(r.stderr, /not granted in Collie Settings/);
+  assert.equal(s.read("active.ag"), dirs.own);
+  const doc = readAccounts(s.cli(["list", "--json"]).stdout);
+  const row = panelModel({ doc, now: Date.now() }).rows.find((x) => x.id === "tsv:ag-use");
+  assert.deepEqual([row.status, row.disabled], ["Not granted in Collie Settings", true]);
+  providerRows(s, [["use", "useclaude", "cs,ag"], ["dev", "dev96", "ag,personal"]]);
+  assert.equal(s.cli(["use", "tsv:ag-use"]).status, 0, "granted again in Settings, picked again");
+});

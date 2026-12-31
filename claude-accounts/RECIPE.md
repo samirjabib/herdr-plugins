@@ -236,8 +236,8 @@ the same files and run the same commands: see [CONTRACT.md](CONTRACT.md).
     window (5-hour, weekly, Fable, monthly spend).
   - Never on extra usage (`quota-gate.js`, the rule of mac-workspace's
     `lib/claude_providers.py`): the picker, Move this session to…, the
-    automatic switch and a waiting restart move no session onto an account at
-    95% of a window, with extra usage on, or whose extra usage setting or
+    automatic switch and a waiting restart move no session onto an account not
+    granted to its org, marked exhausted by mac-workspace, at 95% of a window, with extra usage on, or whose extra usage setting or
     quota (last read over an hour ago, by itself or by its login elsewhere)
     can't be read. The row says why; picking one with an old reading reads it
     first.

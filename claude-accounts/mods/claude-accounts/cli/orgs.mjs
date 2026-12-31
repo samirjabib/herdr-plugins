@@ -134,6 +134,19 @@ export function orgsOfAccount(account, rows, env = process.env) {
   return new Set(own ? [own] : []);
 }
 
+export function isGranted(account, rows, env = process.env) {
+  if (!account.email || !Array.isArray(rows?.providers)) return true;
+  const granted = byProvider(account, rows.providers);
+  const own = account.profileOrg ?? orgOfAccount(account, rows, env);
+  return own ? granted.has(own) : granted.size > 0;
+}
+
+export async function poolAt(cwd, accounts, env = process.env) {
+  const rows = await readProfiles(env);
+  const org = rows?.length > 0 ? await orgOfCwd(cwd, env) : null;
+  return org ? { org, ids: poolOf(org, accounts, rows, env) } : null;
+}
+
 // The orgs an account's login may fuel by providers.tsv.
 function byProvider(account, providers) {
   // Fail closed: an email whose handles name several rows (its local part

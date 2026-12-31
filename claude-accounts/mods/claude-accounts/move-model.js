@@ -55,7 +55,9 @@ function candidates(accounts, on) {
   const list = accountsList(accounts);
   const active = str(isObject(accounts) ? accounts.active : null) ?? "default";
   const here = str(on?.account) ?? (on ? null : active);
+  const allowed = Array.isArray(on?.accounts) ? new Set(on.accounts) : null;
   return list.filter((a) => {
+    if (allowed && !allowed.has(a.id)) return false;
     const isDefault = a.isDefault === true || a.id === "default";
     if (isDefault && active !== "default") return false;
     return a.id !== here;

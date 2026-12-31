@@ -52,11 +52,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 import { FILES, claudeStateFile, cliPath, defaultConfigDir, orcaRoots, profilesHome, stateHome } from "./paths.mjs";
 import { failure, readJson, rebuildContract, render, withLock, writeAtomic } from "./files.mjs";
+import { exhaustedUntil, readMarks } from "./exhausted.mjs";
 import { EXIT_REFUSED, refusedText, requireQuota } from "./gate.mjs";
 import { readCredentials } from "./keychain.mjs";
 import { afterUse } from "./restart.mjs";
 import { forgetUsage } from "./usage.mjs";
-import { ORGS, effectiveActives, movedScopes, poolOf, readOrgActives, readProfileDirs, readProfiles, writeOrgActive } from "./orgs.mjs";
+import { ORGS, effectiveActives, isGranted, movedScopes, poolOf, readOrgActives, readProfileDirs, readProfiles, writeOrgActive } from "./orgs.mjs";
 
 const execFileP = promisify(execFile);
 
@@ -366,7 +367,8 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
   // provisioned or deleted, and only for its own org (profileOrg), so cs and
   // ag never get another org's dir. ~/.claude is System default already; a
   // dir an account already has stays that account.
-  const adopted = adoptedRows(await readProfiles(env), saved, env);
+  const rows = await readProfiles(env);
+  const adopted = adoptedRows(rows, saved, env);
   const all = [...saved, ...adopted];
   // A config dir no saved account has reads as System default.
   const active = activeConfigDir ? (all.find((a) => a.configDir === activeConfigDir)?.id ?? "default") : "default";
@@ -374,7 +376,14 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
   const systemDir = defaultConfigDir(env);
   const others = (await readProfileDirs(env)).filter((dir) => dir !== systemDir && !all.some((a) => a.configDir === dir));
   const settings = extraUsageSettings([...listed.map((a) => a.login), ...others.map((dir) => folderLogin(dir, env))]);
-  return { active, activeConfigDir, accounts: listed.map((a) => ({ ...a, extraUsage: extraUsageOf(a.login, settings) })) };
+  const marks = await readMarks(env);
+  const accounts = await Promise.all(listed.map(async (a) => ({
+    ...a,
+    extraUsage: extraUsageOf(a.login, settings),
+    granted: isGranted(a, rows, env),
+    exhaustedUntil: await exhaustedUntil(a, a.configDir ?? systemDir, { marks, providers: rows?.providers }),
+  })));
+  return { active, activeConfigDir, accounts };
 }
 
 function adoptedRows(rows, saved, env) {
