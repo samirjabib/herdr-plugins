@@ -205,3 +205,39 @@ test("a lead that waits on you gets the full height, so its question fits", () =
   assert.equal(h(new Map([["lead", { question: "Ship it?" }]])), map.CARD.h);
   assert.equal(h(new Map()), map.CARD.lead);
 });
+
+test("an agent stopped on a prompt waits on you like one with an open question", () => {
+  const list = [term("a", { status: "blocked" }), term("b"), term("c", { status: "blocked" })];
+  const needs = map.needsOf(new Map([["c", { question: "A4 or Letter?" }]]), list);
+  assert.deepEqual([...needs].map(([k, v]) => [k, v.question]), [["c", "A4 or Letter?"], ["a", "Answer it in its terminal"]]);
+});
+
+test("stepping through agents wraps both ways and starts at the ends", () => {
+  const ids = ["a", "b", "c"];
+  assert.equal(map.stepTo(ids, null, 1), "a");
+  assert.equal(map.stepTo(ids, null, -1), "c");
+  assert.equal(map.stepTo(ids, "a", 1), "b");
+  assert.equal(map.stepTo(ids, "c", 1), "a");
+  assert.equal(map.stepTo(ids, "a", -1), "c");
+  assert.equal(map.stepTo(ids, "gone", 1), "a");
+  assert.equal(map.stepTo([], "a", 1), null);
+});
+
+test("the ODD view reads the goal, the specs and each task with its state", () => {
+  const doc = ["# Signup form asks for less", "", "Objective: short form", "", "## Specs", "- S1 **Fewer fields**: \"only email\"", "- S2 Draft kept", "", "## Tasks",
+    "- [x] T1 Pick the fields · S1 · inline · done (abc123)", "- [ ] T2 Save the draft · S2 · inline · running", "- [ ] T3 Ship it · S1,S2 · inline", "", "## Log", "- [ ] T9 not a task"].join("\n");
+  assert.deepEqual(map.oddOf(doc), {
+    title: "Signup form asks for less",
+    specs: [{ id: "S1", text: "Fewer fields: \"only email\"" }, { id: "S2", text: "Draft kept" }],
+    tasks: [{ id: "T1", text: "Pick the fields", state: "done" }, { id: "T2", text: "Save the draft", state: "running" }, { id: "T3", text: "Ship it", state: "open" }],
+    done: 1,
+  });
+  assert.equal(map.oddOf(null), null);
+  assert.equal(map.oddOf("# Only a title"), null);
+});
+
+test("uncommitted work reads as files and lines, clean as clean", () => {
+  assert.equal(map.changesOf(" M a.js\n?? b.js\n", " 1 file changed, 12 insertions(+), 3 deletions(-)\n"), "2 files, +12 −3");
+  assert.equal(map.changesOf("?? b.js\n", ""), "1 file");
+  assert.equal(map.changesOf("", ""), "Nothing uncommitted");
+});

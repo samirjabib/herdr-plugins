@@ -249,6 +249,14 @@ go to sleep and come back where they were.
   - **Threads** draw themselves from the lead down, and a new agent's when it shows up.
   - **A click** on a card shows its real terminal in a pane beside the map; the next click
     reuses the pane. Closing that pane leaves the agent running.
+  - **Waiting on you** is yellow: an open question (`ws asks`) or a session stopped on a
+    prompt. The bar at the bottom left steps through the agents (`‹ ›`), and its yellow
+    button opens the next one that waits.
+  - **`⋯` on a card** opens its session panel (`panel.js`): what it does now, uncommitted
+    changes, last commit, its question, the ODD (tasks with their state, then what was
+    asked for) and the skills used most. A click on a skill types `/<skill>` into that
+    session with `hc send`, which waits for an unfinished draft and refuses a session
+    stopped on a prompt. The list is `SKILLS` in `panel.js`; Claude sessions only.
   - Data is read every 15 s. The rules shared with `agents-tree` are copies (a mod can't
     import another), held equal by `test/agents-map-model.test.js`.
 - **The layout** (`collie-sheeps`, "Collie Sheeps": Collie's sibling): Herdr 0.1.19's look
