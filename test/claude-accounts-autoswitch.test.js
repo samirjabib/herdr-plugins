@@ -1534,7 +1534,7 @@ test("picker-shared-accounts S1: with providers.tsv and no profile rows, a termi
 });
 
 test("picker-shared-accounts S2: no session moves to System default when only its own folder is refused, whatever its login's other folder says", () => {
-  const def = (extra = {}) => ({ ...acct("default", "Max", null, null, { email: "same@x.io", org: "one", usage: null, usageUpdatedAt: null, duplicateOf: "m2", ...extra }), isDefault: true, configDir: null });
+  const def = (extra = {}) => ({ ...acct("default", "Max", 5, 5, { email: "same@x.io", org: "one", usageUpdatedAt: NOW, error: "network", duplicateOf: "m2", ...extra }), isDefault: true, configDir: null });
   const same = acct("m2", "Max", 5, 5, { email: "same@x.io", org: "one" });
   const moves = (d) => pickSessionMoves(docOf("default", d, same, acct("m1", "Max", 97, 40)), { sessions: [{ terminal: "t1", account: "m1", org: "cs" }], actives: { cs: "default" }, now: NOW }).length;
   assert.equal(moves(def()), 1);
