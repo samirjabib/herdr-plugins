@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "Agents map",
+  "palette": [
+    { "title": "Agents map", "command": "tab.new", "args": { "mod": "agents-map", "name": "Map" }, "words": "org chart tree sessions tickets" }
+  ]
+}

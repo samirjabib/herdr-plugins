@@ -6,7 +6,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
+import { panes, props, run, shared, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
 import { worktreeOf, withAlpha, mainState, programInk } from "./model.js";
 
 // Main's marker: the project's main checkout on main, where to update and orchestrate from.
@@ -104,7 +104,10 @@ export default class Pane extends View {
   }
 
   me() {
-    return panes().find((p) => p.pane === props()?.pane);
+    const p = panes().find((x) => x.pane === props()?.pane);
+    const side = shared("agents-map.side");
+    if (!p || side?.pane !== p.pane) return p;
+    return { ...p, title: side.title ?? p.title, cwd: side.cwd ?? p.cwd, program: side.program ?? p.program, branch: null };
   }
 
   button(t, id, icon, command, args) {
@@ -133,7 +136,7 @@ export default class Pane extends View {
     if (!p) return div();
     const background = p.program_background;
     const t = programInk(theme(), background);
-    const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+    const name = ((p.program?.agent || p.program?.shell) && p.program.name) || (p.mod === "agents-map" ? "Agents map" : p.title) || p.program?.name || "shell";
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const wt = worktreeOf(p.cwd);

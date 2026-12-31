@@ -69,6 +69,12 @@ function toggleSidebar() {
 // Stops at an opening bracket or quote, so a title that starts with one ("[web] login") keeps it.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
+function openMap() {
+  const open = panes().find((p) => p.mod === "agents-map");
+  if (open) run("tab.select", { id: open.tab });
+  else run("tab.new", { mod: "agents-map", name: "Map" });
+}
+
 function leadPanes(all) {
   const leads = new Map();
   for (const p of all) {
@@ -1260,7 +1266,15 @@ export default class Agents extends View {
             .child(h_flex().gap(6).items_center().text_size(11.5).font_medium().text_color(t.dim).child("Agents")
               .when(heading.count > 0, (el) => el.child(div().opacity(0.8).child(String(heading.count))))
               .when(Boolean(heading.needs), (el) => el.child(div().text_color(t.blocked).child(heading.needs))))
-            .child(
+            .child(h_flex().gap(8).items_center().child(
+              div()
+                .id("ag-map")
+                .text_color(t.dim)
+                .hover((s) => s.text_color(t.foreground))
+                .on_click(openMap)
+                .tooltip("Agents map: who started whom, with project and ticket")
+                .child(svg("mods/agents-map/map.svg").size(14)),
+            ).child(
               div()
                 .id("ag-sort")
                 .text_size(11)
@@ -1269,7 +1283,7 @@ export default class Agents extends View {
                 .on_click(() => openOverlay({ mod: "agents-tree", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }))
                 .tooltip(`Sort agents: ${sort.label}`)
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
-            ),
+            )),
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>
