@@ -1,12 +1,15 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, run, theme, shared, setShared, settings, appHome, exec, readTextFile, checking } from "herdr";
-import { CARD, chart, fit, forest, orchOf, orgOfDir, projectOf, solid, stepOf, strokes, waitingOf, workOf, worktreeOf } from "./model.js";
+import { agents, terminals, panes, focused, run, theme, shared, setShared, settings, appHome, exec, readTextFile, openOverlay, props, checking } from "herdr";
+import { CARD, chart, fit, forest, needsOf, orchOf, orgOfDir, projectOf, solid, stepOf, stepTo, strokes, waitingOf, workOf, worktreeOf } from "./model.js";
+import { readSession, renderPanel } from "./panel.js";
 
 const LEAD = { workspace: "Boss", cs: "CS lead", ag: "AG lead", personal: "Personal lead" };
 const SEAT = { workspace: "Workspace", cs: "CS", ag: "AG", personal: "Personal", other: "Other" };
 const STATUS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
 const PAD = 32;
+const yellowOf = (t) => t.warning ?? t.ansi3 ?? t.blocked;
+const dotOf = (t, status) => (status === "working" ? t.accent : t[status] ?? t.idle);
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
 function ago(ms) {
@@ -28,7 +31,13 @@ export default class AgentsMap extends View {
     this.zoom = null;
     this.side = null;
     this.picked = null;
+    this.asked = shared("agents-map.open")?.at ?? 0;
     if (checking()) return;
+    if (props()?.session) {
+      cx.spawn((cx) => readSession(this, cx));
+      cx.timer.every(5000, (cx) => cx.spawn((cx) => readSession(this, cx)));
+      return;
+    }
     cx.spawn((cx) => this.refresh(cx));
     cx.timer.every(15000, (cx) => cx.spawn((cx) => this.refresh(cx)));
   }
@@ -42,7 +51,7 @@ export default class AgentsMap extends View {
       const title = clean(a?.title ?? x.title);
       const telling = title && title !== x.address && title !== (a ?? x).program?.name && !/^[~/]/.test(title);
       return { address: x.address, name: x.name ?? null, cwd: shownIn.get(x.address)?.cwd ?? x.cwd, requester: x.labels?.["mw.requester"] ?? null,
-        pid: x.pid ?? null, inPane: shownIn.has(x.address), status: raw === "error" ? "blocked" : STATUS[raw] ? raw : "idle", since: a?.since ?? null,
+        pid: x.pid ?? null, inPane: shownIn.has(x.address), status: raw === "error" ? "blocked" : STATUS[raw] ? raw : "idle", since: a?.since ?? null, app: a?.app ?? x.app ?? x.program?.key ?? null,
         title: telling ? title : x.name ?? (a ?? x).program?.name ?? x.address };
     });
   }
@@ -75,7 +84,7 @@ export default class AgentsMap extends View {
       const h = byPid.size ? await exec("/usr/bin/python3", [`${appHome()}/mods/agents-map/helpers.py`, ...byPid.keys()]).catch(() => null) : null;
       if (h?.code === 0) try { this.helpers = new Map(Object.entries(JSON.parse(h.stdout)).map(([pid, found]) => [byPid.get(pid), found])); } catch {}
       this.readOrg = org;
-      if (JSON.stringify([this.work, this.asks, [...this.steps], [...this.helpers]]) !== before) cx.notify();
+      if (JSON.stringify([this.work, this.asks, [...this.steps], [...this.helpers]]) !== before || (shared("spaces.org") ?? "all") !== org) cx.notify();
     } finally { this.reading = false; }
   }
 
@@ -102,7 +111,7 @@ export default class AgentsMap extends View {
         if (!this.side) return;
         const a = this.list().find((x) => x.address === this.picked);
         const program = terminals().find((x) => x.address === this.picked)?.program;
-        setShared("agents-map.side", { pane: this.side, terminal: this.picked, title: a?.title, cwd: a?.cwd, program });
+        setShared("agents-map.side", { pane: this.side, terminal: this.picked, title: a?.title, cwd: a?.cwd, program, at: Date.now() });
         run("pane.focus", { pane: this.side });
         run("terminal.show", { terminal: this.picked, pane: this.side });
         cx.notify();
@@ -152,7 +161,7 @@ export default class AgentsMap extends View {
 
   card(t, c, node, s, delay, waiting) {
     const a = node.agent;
-    const amber = t.warning ?? t.blocked;
+    const amber = yellowOf(t);
     const px = (n) => n * s;
     const base = div().id(`card-${c.id}`).absolute().left(px(c.x + PAD)).top(px(c.y + PAD)).w(px(c.w)).h(px(c.h)).rounded(px(10)).border(1)
       .px(px(14)).py(px(11)).overflow_hidden()
@@ -163,7 +172,7 @@ export default class AgentsMap extends View {
         .tooltip(`Helper: ${h.title}`)
         .on_click((_e, cx) => this.open(h.address, cx))
         .child(h_flex().size_full().gap(px(7)).items_center().text_size(px(12))
-          .child(div().size(px(6)).rounded(px(3)).flex_none().bg(t[h.status] ?? t.idle))
+          .child(div().size(px(6)).rounded(px(3)).flex_none().bg(dotOf(t, h.status)))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(h.title)));
     }
     if (!a) {
@@ -174,13 +183,13 @@ export default class AgentsMap extends View {
     const seat = orchOf(a.name);
     const job = workOf(a.cwd, this.work);
     const step = this.steps.get(a.address);
-    const color = wait || a.status === "blocked" ? amber : t[a.status] ?? t.idle;
+    const color = wait ? amber : dotOf(t, a.status);
     const since = a.since ? ` ${ago(Date.now() - a.since)}` : "";
     const line = wait ? ["Asks you:", wait.question] : [step?.name ?? `${STATUS[a.status]}${since}`, step ? `Step ${step.at} of ${step.of}` : null];
     return base.cursor_pointer().bg(this.picked === a.address ? t.selected : t.surface)
       .border_color(wait ? amber : this.picked === a.address ? t.accent : t.border)
       .hover((el) => el.bg(t.hover))
-      .tooltip([a.title, ...line.filter(Boolean), "Click to open its terminal beside the map"].join("\n"))
+      .tooltip([a.title, ...line.filter(Boolean), "Click to open its terminal beside the map, ⋯ for its details"].join("\n"))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => this.open(a.address, cx))
       .child(v_flex().size_full().gap(px(4))
@@ -192,10 +201,33 @@ export default class AgentsMap extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(px(13.5)).font_medium().text_color(t.foreground).child(seat ? LEAD[seat] : a.title)))
         .child(div().truncate().text_size(px(12.5)).text_color(wait ? amber : t.muted).child(line[0]))
         .when(Boolean(line[1]), (el) => el.child(div().truncate().text_size(px(12.5)).text_color(wait ? amber : t.dim).child(line[1])))
-        .when(Boolean(job.pr), (el) => el.child(h_flex().id(`pr-${a.address}`).absolute().right(px(12)).bottom(px(9)).gap(px(4)).items_center().text_size(px(12)).text_color(t.muted)
+        .when(Boolean(job.pr), (el) => el.child(h_flex().id(`pr-${a.address}`).absolute().right(px(40)).bottom(px(9)).gap(px(4)).items_center().text_size(px(12)).text_color(t.muted)
           .hover((x) => x.text_color(t.foreground)).tooltip(job.pr.url)
           .on_click((_e, cx) => { cx.stop_propagation(); exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" open "$1"', "open", job.pr.url], { cwd: a.cwd }).catch(() => null); })
-          .child(svg("mods/agents-map/pr.svg").size(px(12)).flex_none()).child(`#${job.pr.number}`))));
+          .child(svg("mods/agents-map/pr.svg").size(px(12)).flex_none()).child(`#${job.pr.number}`)))
+        .child(div().id(`more-${a.address}`).absolute().right(px(8)).bottom(px(6)).px(px(6)).rounded(px(5)).text_size(px(14)).text_color(t.muted)
+          .hover((x) => x.bg(t.raised).text_color(t.foreground)).tooltip("What it does now, its ODD and skills to run")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.details(a, job, wait); }).child("⋯")));
+  }
+
+  details(a, job, wait) {
+    const seat = orchOf(a.name);
+    openOverlay({ mod: "agents-map", kind: "dialog", width: 580, height: 620, props: { session: { address: a.address, cwd: a.cwd, title: seat ? LEAD[seat] : a.title,
+      status: STATUS[a.status], claude: a.app === "claude-code" || a.app === "claude", question: wait?.question ?? null, project: job.project, ticket: job.ticket, pr: job.pr } } });
+  }
+
+  moveBar(t, order, needs) {
+    const waits = order.filter((id) => needs.has(id));
+    const at = order.indexOf(this.picked);
+    const go = (id, label, tip, to) => div().id(id).px(7).h(22).rounded(5).flex().items_center().text_color(t.muted).cursor_pointer().tooltip(tip)
+      .hover((el) => el.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { const next = to(); if (next) this.open(next, cx); }).child(label);
+    const bar = () => h_flex().p(3).gap(2).items_center().rounded(8).border(1).border_color(t.border).bg(t.surface).text_size(12);
+    return h_flex().absolute().left(14).bottom(14).gap(8).items_center()
+      .child(bar().child(go("move-back", "‹", "Previous agent", () => stepTo(order, this.picked, -1)))
+        .child(div().px(4).text_color(t.muted).child(at < 0 ? `${order.length} agents` : `${at + 1} of ${order.length}`))
+        .child(go("move-on", "›", "Next agent", () => stepTo(order, this.picked, 1))))
+      .when(waits.length > 0, (el) => el.child(bar().border_color(yellowOf(t))
+        .child(go("move-waiting", `${waits.length} ${waits.length === 1 ? "waits" : "wait"} on you`, "Open the next one that waits on you", () => stepTo(waits, this.picked, 1)).text_color(yellowOf(t)).font_medium())));
   }
 
   zoomBar(t, s) {
@@ -209,6 +241,12 @@ export default class AgentsMap extends View {
 
   render(cx) {
     const t = theme();
+    if (props()?.session) return renderPanel(this, t, yellowOf(t));
+    const asked = shared("agents-map.open");
+    if (asked?.at > this.asked) {
+      this.asked = asked.at;
+      cx.timer.after(0, (cx) => this.open(asked.address, cx));
+    }
     const root = div().id("agents-map").relative().size_full().bg(t.background).on_size_change((size, cx) => {
       const z = settings().zoom ?? 1;
       this.size = { width: size.width / z, height: size.height / z };
@@ -217,7 +255,7 @@ export default class AgentsMap extends View {
     if (!this.size) return root;
     const org = shared("spaces.org") ?? "all";
     const list = this.list();
-    const waiting = waitingOf(this.asks, list);
+    const waiting = needsOf(waitingOf(this.asks, list), list);
     const roots = forest(list, terminals(), org, this.helpers, waiting);
     if (!roots.length) return root.child(div().size_full().flex().items_center().justify_center().text_size(13).text_color(t.dim).child("No agents running. They show up here when they start."));
     const room = { width: this.size.width - PAD * 2, height: this.size.height - PAD * 2 };
@@ -229,7 +267,7 @@ export default class AgentsMap extends View {
     const kids = Map.groupBy(drawing.threads, (th) => th.from);
     const ready = new Map();
     const threads = [];
-    const amber = t.warning ?? t.blocked;
+    const amber = yellowOf(t);
     const quiet = solid(t.input, t.background);
     const grow = (id, delay) => {
       ready.set(id, delay);
@@ -253,6 +291,7 @@ export default class AgentsMap extends View {
         .child(h_flex().min_w_full().min_h_full().items_center().justify_center()
           .child(div().relative().flex_none().w(w).h(h).children(threads.flatMap((x) => x.els))
             .children(drawing.cards.map((c) => this.card(t, c, nodes.get(c.id), s, ready.get(c.id) ?? 0, waiting))))))
+      .child(this.moveBar(t, [...nodes.values()].filter((n) => n.agent).map((n) => n.id), waiting))
       .child(this.zoomBar(t, s));
   }
 }

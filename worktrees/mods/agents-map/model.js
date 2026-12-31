@@ -256,3 +256,36 @@ export function solid(color, under) {
   const at = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
   return `#${[0, 2, 4].map((i) => Math.round(at(c[1], i) * a + at(u[1], i) * (1 - a)).toString(16).padStart(2, "0")).join("")}`;
 }
+
+export function needsOf(waiting, list) {
+  const needs = new Map(waiting);
+  for (const a of list) if (a.status === "blocked" && !needs.has(a.address)) needs.set(a.address, { question: "Answer it in its terminal" });
+  return needs;
+}
+
+export function stepTo(ids, current, by) {
+  if (!ids.length) return null;
+  const at = ids.indexOf(current);
+  if (at < 0) return by > 0 ? ids[0] : ids.at(-1);
+  return ids[(at + by + ids.length) % ids.length];
+}
+
+const plain = (s) => s.replace(/\*\*|`/g, "").trim();
+const section = (doc, name) => doc.split(new RegExp(`^## ${name}\\s*$`, "m"))[1]?.split(/^## /m)[0] ?? "";
+
+export function oddOf(doc) {
+  const text = String(doc ?? "");
+  const specs = [...section(text, "Specs").matchAll(/^- (S\d+\w*)[:.]?\s+(.+)$/gm)].map((m) => ({ id: m[1], text: plain(m[2]) }));
+  const tasks = [...section(text, "Tasks").matchAll(/^- \[([ xX])\] (?:(T\d+\w*)[:.]?\s+)?(.+)$/gm)].map((m) => ({
+    id: m[2] ?? "", text: plain(m[3].split(" · ")[0]), state: m[1] !== " " ? "done" : /·\s*running\b/.test(m[3]) ? "running" : "open" }));
+  if (!specs.length && !tasks.length) return null;
+  return { title: plain(/^# (.+)$/m.exec(text)?.[1] ?? ""), specs, tasks, done: tasks.filter((x) => x.state === "done").length };
+}
+
+export function changesOf(porcelain, shortstat) {
+  const files = String(porcelain ?? "").split("\n").filter(Boolean).length;
+  if (!files) return "Nothing uncommitted";
+  const add = /(\d+) insertion/.exec(shortstat ?? "")?.[1], cut = /(\d+) deletion/.exec(shortstat ?? "")?.[1];
+  const lines = [add && `+${add}`, cut && `−${cut}`].filter(Boolean).join(" ");
+  return `${files} ${files === 1 ? "file" : "files"}${lines ? `, ${lines}` : ""}`;
+}

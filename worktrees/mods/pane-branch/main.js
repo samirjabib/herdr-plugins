@@ -6,7 +6,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, focused, props, run, shared, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
+import { panes, focused, terminals, setShared, props, run, shared, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
 import { worktreeOf, withAlpha, mainState, programInk } from "./model.js";
 
 // Main's marker: the project's main checkout on main, where to update and orchestrate from.
@@ -108,7 +108,14 @@ export default class Pane extends View {
     const side = shared("agents-map.side");
     const seen = focused();
     if (!p || side?.pane !== p.pane || (seen?.pane === p.pane && seen.shown !== side.terminal)) return p;
-    return { ...p, title: side.title ?? p.title, cwd: side.cwd ?? p.cwd, program: side.program ?? p.program, branch: null };
+    const live = terminals().find((x) => x.address === side.terminal);
+    return { ...p, title: side.title ?? p.title, cwd: side.cwd ?? p.cwd, program: live?.program ?? side.program ?? p.program, branch: null };
+  }
+
+  forgetSide(pane, cx) {
+    const side = shared("agents-map.side"), seen = focused();
+    if (side?.pane !== pane || seen?.pane !== pane || seen.shown === side.terminal || Date.now() - (side.at ?? 0) < 2000) return;
+    cx.timer.after(0, () => setShared("agents-map.side", null));
   }
 
   button(t, id, icon, command, args) {
@@ -135,6 +142,7 @@ export default class Pane extends View {
   render(cx) {
     const p = this.me();
     if (!p) return div();
+    this.forgetSide(p.pane, cx);
     const background = p.program_background;
     const t = programInk(theme(), background);
     const name = ((p.program?.agent || p.program?.shell) && p.program.name) || (p.mod === "agents-map" ? "Agents map" : p.title) || p.program?.name || "shell";
