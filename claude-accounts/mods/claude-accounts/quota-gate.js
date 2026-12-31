@@ -28,7 +28,7 @@ function otherOrganizations(account, accounts) {
 export function withLoginNumbers(accounts) {
   return accounts.map((account) => {
     if (account.signedInAs || !account.email) return account;
-    const elsewhere = otherOrganizations(account, accounts);
+    const elsewhere = [...(account.elsewhere ?? []), ...otherOrganizations(account, accounts)];
     const a = elsewhere.length > 0 ? { ...account, elsewhere } : account;
     let best = hasRead(a) ? a : null;
     for (const b of accounts) {

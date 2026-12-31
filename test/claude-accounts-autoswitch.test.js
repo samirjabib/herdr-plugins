@@ -1470,3 +1470,28 @@ test("picker-shared-accounts S1: an account whose org lost its grant can't be pi
   providerRows(s, [["use", "useclaude", "cs,ag"], ["dev", "dev96", "ag,personal"]]);
   assert.equal(s.cli(["use", "tsv:ag-use"]).status, 0, "granted again in Settings, picked again");
 });
+
+test("picker-shared-accounts S2: a per-org switch keeps the limit of an email read in another org's pool, with a third organization in this one", () => {
+  const s = sandbox({ workspace: true });
+  accounts(s, [], null);
+  const own = profileDir(s, "cs-own", "cold@coldco.io");
+  const rows = { "cs-x": "One", "cs-z": "Three", "ag-y": "Two" };
+  const dirs = {};
+  for (const [name, organizationName] of Object.entries(rows)) {
+    dirs[name] = profileDir(s, name, "useclaude@gmail.com");
+    const file = join(dirs[name], ".claude.json");
+    const { oauthAccount } = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ oauthAccount: { ...oauthAccount, organizationName, organizationUuid: organizationName } }));
+  }
+  orgRows(s, [["cs", "cs", own, "yes"], ["cs-x", "cs", dirs["cs-x"], "no"], ["cs-z", "cs", dirs["cs-z"], "no"], ["ag-y", "ag", dirs["ag-y"], "yes"]]);
+  providerRows(s, [["cold", "cold", "cs"], ["use", "useclaude", "cs,ag"]]);
+  writeFileSync(join(s.state, "active.cs"), own);
+  s.cli(["settings", "set", "autoSwitch", "on"]);
+  const check = (y) => {
+    seedUsage(s, { "tsv:cs": [99, 40], "tsv:cs-x": [5, 5], "tsv:cs-z": [10, 10], "tsv:ag-y": [y, 5] });
+    return JSON.parse(s.cli(["auto-switch", "check", "--json"]).stdout).orgs.find((o) => o.org === "cs").action;
+  };
+  assert.equal(check(100), "stay");
+  assert.equal(s.read("active.cs"), own);
+  assert.equal(check(10), "switch");
+});
