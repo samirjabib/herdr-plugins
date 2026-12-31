@@ -44,7 +44,7 @@ function acct(id, plan, session, weekly, extra = {}) {
     id, label: `${id}@example.com`, email: `${id}@example.com`, org: `${id} org`, plan, configDir: `/x/${id}`, isDefault: false,
     needsSignIn: false, error: null, errorDetail: null,
     usage: { session: session === null ? null : w(session), weekly: weekly === null ? null : w(weekly), fable: null, monthly: null },
-    credits: null, usageUpdatedAt: NOW - MIN, lastAuthenticatedAt: 1, duplicateOf: null, signedInAs: null, ...extra,
+    credits: null, usageUpdatedAt: NOW - MIN, lastAuthenticatedAt: 1, duplicateOf: null, signedInAs: null, extraUsage: "off", ...extra,
   };
 }
 const docOf = (active, ...accounts) => ({ version: 1, updatedAt: NOW, active, accounts });
@@ -56,10 +56,10 @@ test("S1: only a Max or Pro subscription is eligible; Enterprise, Team, no plan 
   assert.equal(isAutoSwitchEligible(acct("a", "Max 5x", 0, 0), { excluded: ["b"] }), true);
 });
 
-test("S2: an account nobody runs (expired token, old numbers) is still a target: its last numbers count, a window past its reset counts as empty", () => {
-  const stale = { error: "expired", usageUpdatedAt: NOW - 12 * HOUR };
+test("S2: an account nobody runs (expired token) is still a target while its last read is under an hour old; a window past its reset counts as empty", () => {
+  const stale = { error: "expired", usageUpdatedAt: NOW - 50 * MIN };
   const resetPast = (id, pct) => acct(id, "Max 5x", null, null, { ...stale, usage: { session: { percent: pct, resetsAt: NOW - HOUR }, weekly: w(10, NOW + 3 * 24 * HOUR), fable: null, monthly: null } });
-  // The other Max was last read 12 h ago at 3% weekly: it is chosen.
+  // The other Max was last read 50 min ago at 3% weekly: it is chosen.
   let d = pickAutoSwitch(docOf("m1", acct("m1", "Max 5x", 97, 40), acct("m2", "Max 5x", 0, 3, stale)), { now: NOW });
   assert.deepEqual([d.action, d.to], ["switch", "m2"]);
   // Its 5h window was at 99% but has reset since: it counts as empty.
@@ -107,7 +107,7 @@ test("S2: a signed-out or full candidate is skipped, old or failed numbers still
   ];
   const stuck = pickAutoSwitch(docOf("m1", acct("m1", "Max", 100, 10), ...candidates), { now: NOW });
   assert.equal(stuck.action, "stay");
-  for (const extra of [{ usageUpdatedAt: NOW - 31 * MIN }, { error: "network" }, { usageUpdatedAt: null }]) {
+  for (const extra of [{ usageUpdatedAt: NOW - 31 * MIN }, { error: "network" }]) {
     const d = pickAutoSwitch(docOf("m1", acct("m1", "Max", 100, 10), ...candidates, acct("aged", "Max", 20, 20, extra)), { now: NOW });
     assert.equal(d.to, "aged", JSON.stringify(extra));
   }
@@ -221,7 +221,7 @@ function sandboxAccounts(s, list) {
     const configDir = join(s.box, a.id, "home");
     mkdirSync(configDir, { recursive: true });
     writeFileSync(join(configDir, ".claude.json"), JSON.stringify({
-      oauthAccount: { emailAddress: email, organizationName: "Org", organizationUuid: orgUuid, organizationType: a.type, ...(a.tier ? { organizationRateLimitTier: a.tier } : {}) },
+      oauthAccount: { emailAddress: email, organizationName: "Org", organizationUuid: orgUuid, organizationType: a.type, hasExtraUsageEnabled: false, ...(a.oauth ?? {}), ...(a.tier ? { organizationRateLimitTier: a.tier } : {}) },
     }));
     registry.push({ id: a.id, email, org: "Org", orgUuid, configDir, lastAuthenticatedAt: 1, source: "herdr", ...(a.extra ?? {}) });
     usage[a.id] = {
@@ -400,7 +400,7 @@ test("S2: the setting's row in Manage Accounts, Off by default", () => {
   const off = autoSwitchSetting(readSettings(fixture("settings.json")));
   assert.deepEqual(off, {
     title: "Switch accounts automatically when one runs out",
-    description: "At 95% of the 5-hour or weekly limit, Herdr moves to the Max or Pro account with the most room left. Never to an API · pay per use account.",
+    description: "At 95% of the 5-hour or weekly limit, Herdr moves to the Max or Pro account with the most room left. Never to an API · pay per use account, nor onto extra usage.",
     value: "off",
     valueLabel: "Off",
     options: [{ value: "on", label: "On", selected: false }, { value: "off", label: "Off", selected: true }],
@@ -639,7 +639,7 @@ test("local-165 + pools: each org's pool is its tsv rows whose login its provide
   rows.providers = parseProviders(["name\tlogin\torgs", "# c", "coldsmoke\tcoldsmoke\tcs,personal", "dev\tDev96\tag,personal",
     "use\tuseclaude\tag,personal", "both\tboth\tcs,ag,personal", "odd\todd\tnowhere", ""].join("\n"));
   assert.deepEqual(rows.providers.map((p) => [p.login, p.orgs]), [["coldsmoke", ["cs", "personal"]], ["dev96", ["ag", "personal"]],
-    ["useclaude", ["ag", "personal"]], ["both", ["personal"]], ["odd", []]], "a row naming cs and ag serves only personal");
+    ["useclaude", ["ag", "personal"]], ["both", ["cs", "ag", "personal"]], ["odd", []]], "a row serves every org Samir grants it");
   const accounts = [
     { id: "default", isDefault: true, email: "dev@coldsmoke.co", configDir: null },
     { id: "herdr-cold", email: "dev@coldsmoke.co", configDir: "/herdr/cold/home" },
@@ -1013,7 +1013,7 @@ function profileDir(s, name, email) {
   const dir = join(s.home, ".claude-profiles", name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, ".claude.json"), JSON.stringify({
-    oauthAccount: { emailAddress: email, organizationName: "Org", organizationUuid: `${name.padEnd(8, "x").slice(0, 8)}-0000-4000-8000-000000000000`, organizationType: MAX },
+    oauthAccount: { emailAddress: email, organizationName: "Org", organizationUuid: `${name.padEnd(8, "x").slice(0, 8)}-0000-4000-8000-000000000000`, organizationType: MAX, hasExtraUsageEnabled: false },
   }));
   return dir;
 }
@@ -1191,7 +1191,7 @@ function liveRows(s) {
   providerRows(s, [["coldsmoke", "coldsmoke", "cs,personal"], ["samirdeveloper96", "samirdeveloper96", "ag,personal"], ["samiruseclaude", "samiruseclaude", "ag,personal"]]);
   // profileDir names the org after the dir: one login, one Claude org.
   for (const [p, email] of [[d.ag, "samirdeveloper96@gmail.com"], [d.dev, "samirdeveloper96@gmail.com"], [d.agUse, "samiruseclaude@gmail.com"], [d.pUse, "samiruseclaude@gmail.com"]]) {
-    writeFileSync(join(p, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: email, organizationName: "Org", organizationUuid: `${email.slice(0, 8)}-0000-4000-8000-000000000000`, organizationType: MAX } }));
+    writeFileSync(join(p, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: email, organizationName: "Org", organizationUuid: `${email.slice(0, 8)}-0000-4000-8000-000000000000`, organizationType: MAX, hasExtraUsageEnabled: false } }));
   }
   return d;
 }
@@ -1265,4 +1265,143 @@ test("local-215 S4: a session on a login full in another org's dir moves to its 
   assert.deepEqual(moves.map((m) => [m.org, m.from, m.to, m.terminals.join()]), [["personal", "pdev", "pcold", "t1"]]);
   moves = pickSessionMoves(doc, { sessions, actives: { personal: "puse" }, now: NOW });
   assert.deepEqual(moves, [], "never onto an account at its weekly limit");
+});
+
+// ── Any granted account in any org, never on extra usage (picker-shared-accounts) ──
+
+const { refusal, withLoginNumbers } = await import(pathToFileURL(join(MOD, "quota-gate.js")).href);
+
+test("picker-shared-accounts S1: an account granted to cs and ag is in both pools, each on its own org's dir; one not granted is in neither", () => {
+  const env = { HOME: "/h" };
+  const rows = parseProfiles(["cs-use\tcs\t/p/cs-use\tno", "ag-use\tag\t/p/ag-use\tno", "cs-dev\tcs\t/p/cs-dev\tno", "ag-dev\tag\t/p/ag-dev\tno"].join("\n"), env);
+  rows.providers = parseProviders("use\tuseclaude\tcs,ag,personal\ndev\tdev96\tag,personal");
+  const saved = (id, email) => ({ id, email, configDir: `/p/${id}` });
+  const adopted = (id, email, org) => ({ ...saved(id, email), profileOrg: org });
+  for (const list of [
+    [saved("cs-use", "useclaude@x.io"), saved("ag-use", "useclaude@x.io"), saved("cs-dev", "dev96@x.io"), saved("ag-dev", "dev96@x.io")],
+    [adopted("cs-use", "useclaude@x.io", "cs"), adopted("ag-use", "useclaude@x.io", "ag"), adopted("cs-dev", "dev96@x.io", "cs"), adopted("ag-dev", "dev96@x.io", "ag")],
+  ]) {
+    assert.deepEqual([...poolOf("cs", list, rows, env)], ["cs-use"], "cs: only the account granted to it, on cs's dir");
+    assert.deepEqual([...poolOf("ag", list, rows, env)], ["ag-use", "ag-dev"]);
+    assert.deepEqual([...poolOf("personal", list, rows, env)], [], "no cs or ag dir in personal");
+  }
+});
+
+test("picker-shared-accounts S1: the automatic switch moves cs onto an account shared by cs and ag, and stops offering it once the grant is gone", () => {
+  for (const [orgs, action] of [["cs,ag,personal", "switch"], ["ag,personal", "stay"]]) {
+    const s = sandbox({ workspace: true });
+    accounts(s, [], null);
+    const home = profileDir(s, "cs-home", "cold@coldco.io");
+    const shared = profileDir(s, "cs-use", "useclaude@gmail.com");
+    orgRows(s, [["cs", "cs", home, "yes"], ["cs-use", "cs", shared, "no"]]);
+    providerRows(s, [["cold", "cold", "cs,personal"], ["use", "useclaude", orgs]]);
+    writeFileSync(join(s.state, "active.cs"), home);
+    s.cli(["settings", "set", "autoSwitch", "on"]);
+    seedUsage(s, { "tsv:cs": [97, 40], "tsv:cs-use": [5, 5] });
+    const d = JSON.parse(s.cli(["auto-switch", "check", "--json"]).stdout);
+    assert.equal(d.orgs.find((o) => o.org === "cs").action, action, orgs);
+    assert.equal(s.read("active.cs"), action === "switch" ? shared : home);
+  }
+});
+
+test("picker-shared-accounts S2: the gate names why an account takes no session, and null only when its quota and extra usage are read", () => {
+  const week = (n) => NOW + n * 24 * HOUR;
+  const usage = (x) => ({ usage: { session: w(1), weekly: w(1), fable: null, monthly: null, ...x } });
+  for (const [extra, said] of [
+    [{}, null],
+    [{ extraUsage: "on" }, "extra usage is on"],
+    [{ extraUsage: null }, "extra usage can't be read"],
+    [{ extraUsage: undefined }, "extra usage can't be read"],
+    [{ usageUpdatedAt: NOW - 59 * MIN }, null],
+    [{ usageUpdatedAt: NOW - 61 * MIN }, "plan quota can't be read"],
+    [{ usageUpdatedAt: null }, "plan quota can't be read"],
+    [{ usage: null }, "plan quota can't be read"],
+    [usage({ session: w(95) }), "at its 5-hour limit"],
+    [usage({ session: w(94) }), null],
+    [usage({ weekly: w(100, week(3)) }), "at its weekly limit"],
+    [usage({ fable: w(96, week(3)) }), "at its Fable weekly limit"],
+    [usage({ monthly: { percent: 100, resetsAt: null } }), "at its monthly spend limit"],
+    [usage({ session: { percent: 99, resetsAt: NOW - MIN } }), null],
+    [{ ...usage({ weekly: w(97, week(3)) }), usageUpdatedAt: NOW - 5 * HOUR }, "at its weekly limit"],
+  ]) assert.equal(refusal(acct("a", "Max 5x", 1, 1, extra), NOW), said, JSON.stringify(extra));
+  const [borrowed] = withLoginNumbers([unread("a", "same@x.io", { org: "o" }), acct("b", "Max 5x", 1, 97, { email: "same@x.io", org: "o" })]);
+  assert.equal(refusal(borrowed, NOW), "at its weekly limit", "one login, one quota");
+});
+
+test("picker-shared-accounts S2: the automatic switch and the session moves skip an account with extra usage on, unread, or with an old reading", () => {
+  const full = acct("m1", "Max 5x", 97, 40);
+  for (const extra of [{ extraUsage: "on" }, { extraUsage: null }, { usageUpdatedAt: NOW - 2 * HOUR }, { usage: { session: w(0), weekly: w(0), fable: w(99), monthly: null } }]) {
+    const target = acct("m2", "Max 5x", 0, 0, extra);
+    assert.equal(pickAutoSwitch(docOf("m1", full, target), { now: NOW }).action, "stay", JSON.stringify(extra));
+    assert.equal(pickAutoSwitch(docOf("m1", full, target, acct("m3", "Max 5x", 50, 50)), { now: NOW }).to, "m3");
+    const sessions = [{ terminal: "t1", account: "m1", org: "ag" }];
+    assert.deepEqual(pickSessionMoves(docOf("m2", full, target), { sessions, actives: { ag: "m2" }, now: NOW }), [], JSON.stringify(extra));
+  }
+});
+
+test("picker-shared-accounts S2: `use` refuses an account at its limit, with extra usage on, or unread, with exit 12, and moves nothing", () => {
+  const login = (id) => ({ emailAddress: `${id.slice(0, 4)}@example.com`, organizationUuid: `${id.slice(0, 8)}-0000-4000-8000-000000000000` });
+  for (const [target, said, before] of [
+    [{ weekly: 100 }, /at its weekly limit/],
+    [{ oauth: { hasExtraUsageEnabled: true } }, /extra usage is on/],
+    [{ oauth: { hasExtraUsageEnabled: undefined } }, /extra usage can't be read/],
+    [{}, /plan quota can't be read/, (s) => {
+      const doc = JSON.parse(s.read("usage-state.json"));
+      Object.assign(doc.accounts[M2], { usageUpdatedAt: Date.now() - 2 * HOUR });
+      writeFileSync(join(s.state, "usage-state.json"), JSON.stringify(doc));
+    }],
+    [{}, /extra usage is on/, (s) => writeFileSync(join(s.home, ".claude.json"), JSON.stringify({ oauthAccount: { ...login(M2), hasExtraUsageEnabled: true } }))],
+  ]) {
+    const s = sandbox();
+    const dirs = accounts(s, [{ id: M1, type: MAX, session: 10, weekly: 10 }, { id: M2, type: MAX, session: 5, weekly: 5, ...target }], M1);
+    before?.(s);
+    const r = s.cli(["use", M2, "--json"]);
+    assert.equal(r.status, 12, `${said}: ${r.stderr}`);
+    assert.match(r.stderr, said);
+    assert.match(r.stderr, /never on extra usage/);
+    assert.equal(s.read("active"), dirs[M1]);
+  }
+});
+
+test("picker-shared-accounts S2: extra usage on in one folder of a login counts everywhere, until a newer read of the same payer says off", () => {
+  const read = (on, off) => {
+    const s = sandbox();
+    accounts(s, [{ id: M1, type: MAX, session: 1, weekly: 1, oauth: { hasExtraUsageEnabled: false, ...off } }], M1);
+    const own = JSON.parse(readFileSync(join(s.box, M1, "home", ".claude.json"), "utf8")).oauthAccount;
+    writeFileSync(join(s.home, ".claude.json"), JSON.stringify({ oauthAccount: { ...own, hasExtraUsageEnabled: true, ...on } }));
+    return JSON.parse(s.cli(["list", "--json"]).stdout).accounts.find((a) => a.id === M1).extraUsage;
+  };
+  assert.equal(read({ profileFetchedAt: 200 }, { profileFetchedAt: 100 }), "on");
+  assert.equal(read({ profileFetchedAt: 100 }, { profileFetchedAt: 200 }), "off");
+  assert.equal(read({}, { profileFetchedAt: 200 }), "on", "an undated on is never outdated");
+  assert.equal(read({ profileFetchedAt: 100, organizationUuid: "other" }, { profileFetchedAt: 200 }), "on", "another payer proves nothing");
+});
+
+test("picker-shared-accounts S2: extra usage on in the Boss's folder counts for the same login", () => {
+  const s = sandbox({ workspace: true });
+  accounts(s, [{ id: M1, type: MAX, session: 1, weekly: 1 }], M1);
+  const own = JSON.parse(readFileSync(join(s.box, M1, "home", ".claude.json"), "utf8")).oauthAccount;
+  const boss = profileDir(s, "boss", own.emailAddress);
+  writeFileSync(join(boss, ".claude.json"), JSON.stringify({ oauthAccount: { ...own, hasExtraUsageEnabled: true } }));
+  orgRows(s, [["boss", "boss", boss, "yes"]]);
+  const doc = JSON.parse(s.cli(["list", "--json"]).stdout);
+  assert.equal(doc.accounts.find((a) => a.id === M1).extraUsage, "on");
+  assert.equal(doc.accounts.some((a) => a.id === "tsv:boss"), false, "the Boss's folder is no account here");
+});
+
+test("picker-shared-accounts S2: the picker and Manage Accounts say why an account can't be picked; an old reading stays pickable, since the pick reads it", () => {
+  const far = Date.now() + HOUR;
+  for (const [extra, said] of [
+    [{ extraUsage: "on" }, "Extra usage is on"],
+    [{ extraUsage: null }, "Extra usage can't be read"],
+    [{ usage: { session: null, weekly: { percent: 100, resetsAt: far }, fable: null, monthly: null } }, "At its weekly limit"],
+    [{ usageUpdatedAt: 1 }, null],
+    [{}, null],
+  ]) {
+    const doc = readAccounts(JSON.stringify(docOf("m1", acct("m1", "Max", 1, 1), acct("m2", "Max", 1, 1, extra))));
+    const row = panelModel({ doc, now: NOW }).rows.find((r) => r.id === "m2");
+    assert.deepEqual([row.status, row.disabled], [said, said !== null], JSON.stringify(extra));
+    const listed = accountsModel({ accounts: doc, now: NOW }).rows.find((r) => r.id === "m2");
+    assert.deepEqual([listed.hint, listed.canSelect], [said, said === null], JSON.stringify(extra));
+  }
 });

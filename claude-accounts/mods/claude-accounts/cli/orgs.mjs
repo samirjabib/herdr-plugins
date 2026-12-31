@@ -5,13 +5,9 @@
 // harness/claude-profiles.tsv (`name<TAB>org<TAB>dir<TAB>default`). A saved
 // account belongs to the org of the row whose dir is its config dir (System
 // default's is ~/.claude). The pools:
-//   cs, ag     the accounts of that org's rows, never another org's;
-//   personal   every listed account, whatever its org, and System default
-//              (Samir 2026-11-24: personal uses every Claude account, only for
-//              its quota), as the launcher's `fits` allows it; an unlisted
-//              folder is no one's. A claude-profiles.tsv row adopted as an
-//              account (source "tsv") serves only its own row's org, in every
-//              pool, with or without providers.tsv.
+//   every org  the accounts of its own rows, never another org's folder; an
+//              unlisted folder is no one's. With providers.tsv, only those
+//              whose login it grants to the org.
 // Each org has its own active account, `active.<org>` in the state folder
 // (the `active` file's format: the exact config dir, "" for System default).
 // An org with no such file, or one naming an account outside its pool,
@@ -25,12 +21,10 @@
 // Providers (autoswitch-providers, local-165): mac-workspace now lists each
 // Claude account as a provider in harness/providers.tsv
 // (`name<TAB>login<TAB>orgs`, login = the email's local part or its domain's
-// first label, never an email). When that file is there, it decides the
-// pools instead of the dirs: an account serves the orgs of the provider row
-// whose login its email names, wherever its folder is (Herdr's own account
-// homes are no profile row). A login no row names, or a row naming both cs
-// and ag, is no org's. personal is still every account some row lets it use,
-// so it falls back to any login (coldsmoke too) while cs and ag never mix.
+// first label, never an email). `orgs` is Samir's grant, changed in Collie
+// Settings, Claude accounts: any org may run on any account granted to it
+// (Samir 2026-12-30), cs and ag at once too. Only the account crosses: the
+// folder stays the org's own. A login no row names is no org's.
 //
 // A terminal's org comes from its folder: the first part of its path under
 // ~/mac-workspace, when it is cs, ag or personal (the org folder itself too).
@@ -72,19 +66,25 @@ export function parseProfiles(text, env = process.env) {
   return rows;
 }
 
-// providers.tsv's rows: [{ name, login, orgs }], orgs limited to ORGS. A row
-// naming both cs and ag serves neither (they never mix): personal at most.
+// providers.tsv's rows: [{ name, login, orgs }], orgs limited to ORGS.
 export function parseProviders(text) {
   const rows = [];
   for (const line of String(text).split("\n")) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     const [name, login, orgList] = line.split("\t").map((s) => (s ?? "").trim());
     if (!name || !login || name.toLowerCase() === "name" || login.includes("@")) continue;
-    let orgs = (orgList ?? "").split(",").map((s) => s.trim()).filter((o) => ORGS.includes(o));
-    if (orgs.includes("cs") && orgs.includes("ag")) orgs = orgs.filter((o) => o === "personal");
+    const orgs = (orgList ?? "").split(",").map((s) => s.trim()).filter((o) => ORGS.includes(o));
     rows.push({ name, login: login.toLowerCase(), orgs: [...new Set(orgs)] });
   }
   return rows;
+}
+
+export async function readProfileDirs(env = process.env) {
+  const text = await readFile(profilesFile(env), "utf8").catch(() => "");
+  return text.split("\n").filter((line) => line.trim() && !line.startsWith("#"))
+    .map((line) => line.split("\t").map((s) => s.trim()))
+    .filter(([name, , dir]) => name !== "name" && dir)
+    .map(([, , dir]) => expand(dir, env));
 }
 
 // The tsv's rows, or null when there is no tsv. With providers.tsv the array
@@ -111,9 +111,12 @@ export function loginHandles(email) {
 // The orgs an account serves: its folder's profile row (narrowed by its
 // login's provider), else, with a tsv of no rows, by providers.tsv alone.
 export function orgsOfAccount(account, rows, env = process.env) {
-  // An adopted claude-profiles.tsv row serves its own row's org only, whatever
-  // its login's provider may fuel (cs and ag never get another org's dir).
-  if (account.profileOrg) return new Set(ORGS.includes(account.profileOrg) ? [account.profileOrg] : []);
+  // An adopted claude-profiles.tsv row serves its own row's org only, and only
+  // while its login is granted to it (no org ever gets another org's dir).
+  if (account.profileOrg) {
+    const granted = Array.isArray(rows?.providers) ? byProvider(account, rows.providers) : new Set(ORGS);
+    return new Set(ORGS.includes(account.profileOrg) && granted.has(account.profileOrg) ? [account.profileOrg] : []);
+  }
   // claude-login-accounts pools (Samir 2026-12-01: "ag usa samireveloper96 y
   // samiruseclaue, personal usa las 3, y cs de cs"): once the tsv lists dirs,
   // an account serves only the org of the row its folder is, narrowed by its
@@ -157,8 +160,7 @@ export function orgOfAccount(account, rows, env = process.env) {
 // listed one and System default.
 export function poolOf(org, accounts, rows, env = process.env) {
   const fits = (a) => {
-    if (a.profileOrg) return a.profileOrg === org;
-    if (Array.isArray(rows?.providers) || rows?.length > 0) return orgsOfAccount(a, rows, env).has(org);
+    if (a.profileOrg || Array.isArray(rows?.providers) || rows?.length > 0) return orgsOfAccount(a, rows, env).has(org);
     const own = orgOfAccount(a, rows, env);
     return org === "personal" ? own !== null || a.isDefault : own === org;
   };

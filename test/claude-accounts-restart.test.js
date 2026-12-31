@@ -54,6 +54,7 @@ cpSync(join(SRC, "cli"), join(MOD, "cli"), { recursive: true });
 cpSync(join(SRC, "bin"), join(MOD, "bin"), { recursive: true });
 // The CLI's plan table (cli/accounts.mjs and autoswitch.mjs import ../plans.js).
 cpSync(join(SRC, "plans.js"), join(MOD, "plans.js"));
+cpSync(join(SRC, "quota-gate.js"), join(MOD, "quota-gate.js"));
 const BIN = join(MOD, "bin/claude-accounts");
 chmodSync(BIN, 0o755);
 
@@ -76,7 +77,7 @@ const CLI_TIMEOUT = 120_000;
 const A = "aaaaaaaa-1111-4111-8111-111111111111";
 const B = "bbbbbbbb-2222-4222-8222-222222222222";
 const C = "cccccccc-3333-4333-8333-333333333333";
-const login = (email, org) => ({ emailAddress: email, organizationName: org, organizationUuid: randomUUID() });
+const login = (email, org) => ({ emailAddress: email, organizationName: org, organizationUuid: randomUUID(), hasExtraUsageEnabled: false });
 
 // ── Processes this file starts ─────────────────────────────────────────────
 
@@ -379,6 +380,10 @@ function sandbox({ active = A, switchMode = "ask", remoteControl, timing = {}, w
   writeFileSync(join(state, "active"), active === "default" ? "" : dirs[active]);
   writeFileSync(join(state, "settings.json"), JSON.stringify({ switchMode, ...(remoteControl ? { remoteControl } : {}) }));
 
+  const window = (percent) => ({ percent, resetsAt: Date.now() + 3 * 60 * 60_000 });
+  const quota = (percent = 5) => ({ usage: { session: window(percent), weekly: window(5), fable: null, monthly: null }, source: "fetch", usageUpdatedAt: Date.now(), checkedAt: Date.now() });
+  writeFileSync(join(state, "usage-state.json"), JSON.stringify({ version: 1, accounts: { default: quota(), [A]: quota(), [B]: quota(), [C]: quota() } }));
+
   // A folder no account has: an Orca profile the registry doesn't list.
   const stray = join(home, "Library", "Application Support", "Orca Dev", "claude-profiles", "dddddddd-4444-4444-8444-444444444444", "home");
   mkdirSync(stray, { recursive: true });
@@ -460,6 +465,12 @@ function sandbox({ active = A, switchMode = "ask", remoteControl, timing = {}, w
   s.loginOf = (id) => JSON.parse(readFileSync(join(dirs[id], ".claude.json"), "utf8")).oauthAccount;
   s.setLogin = (id, oauthAccount) => writeFileSync(join(dirs[id], ".claude.json"), JSON.stringify({ oauthAccount }));
   s.systemLogin = (oauthAccount) => writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount }));
+  s.setQuota = (id, percent) => {
+    const file = join(state, "usage-state.json");
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    doc.accounts[id] = quota(percent);
+    writeFileSync(file, JSON.stringify(doc));
+  };
   s.editRegistry = (edit) => {
     const file = join(state, "accounts.json");
     writeFileSync(file, `${JSON.stringify(JSON.parse(readFileSync(file, "utf8")).map(edit), null, 2)}\n`);
@@ -2210,4 +2221,47 @@ test("S1: with per-org accounts, a switch moves only the terminals of the orgs w
   assert.deepEqual(s.typed("t2"), []);
   assert.equal(s.typed("t1")[0].dir, s.dirs[B]);
   assert.ok(!alive(t1.pid));
+});
+
+// ── Never on extra usage (picker-shared-accounts S2) ───────────────────────
+
+test("picker-shared-accounts S2: `resume` refuses an account at its limit or with extra usage on (12), queues nothing, and still messages a Claude already there", async () => {
+  const s = sandbox();
+  const t1 = s.term("t1", { on: A });
+  s.term("t2", { on: B });
+  s.setQuota(B, 99);
+  let r = s.cli(["resume", "--terminal", "t1", "--account", B]);
+  assert.equal(r.status, 12, r.stderr);
+  assert.match(r.stderr, /at its 5-hour limit.*never on extra usage/);
+  s.setQuota(B, 5);
+  s.setLogin(B, { ...s.loginOf(B), hasExtraUsageEnabled: true });
+  r = s.cli(["resume", "--terminal", "t1", "--account", B]);
+  assert.equal(r.status, 12, r.stderr);
+  assert.match(r.stderr, /extra usage is on/);
+  assert.deepEqual(s.queue(), []);
+  assert.ok(alive(t1.pid));
+  const { job } = s.json(["resume", "--terminal", "t2", "--account", B, "--message", "hola"]);
+  assert.equal((await s.final(job)).state, "done");
+});
+
+test("picker-shared-accounts S2: an account that fills up while its restart waits stops no Claude: the switch and the job fail and say why", async () => {
+  const s = sandbox({ active: A, switchMode: "restart" });
+  const t1 = s.term("t1", { on: A, status: "busy", state: "working" });
+  const t2 = s.term("t2", { on: A, status: "busy", state: "working" });
+  const { job } = s.json(["resume", "--terminal", "t1", "--account", B]);
+  s.json(["use", B]);
+  const sw = await until(() => s.item((i) => i.kind === "switch" && i.state === "waitingIdle"), WAIT, "the switch waiting");
+  await until(() => s.item((i) => i.id === job && i.state === "waitingIdle"), WAIT, "the job waiting");
+  s.setLogin(B, { ...s.loginOf(B), hasExtraUsageEnabled: true });
+  t1.setSession({ status: "idle" });
+  t1.set({ state: "idle" });
+  t2.setSession({ status: "idle" });
+  t2.set({ state: "idle" });
+  for (const id of [job, sw.id]) {
+    const done = await s.final(id);
+    assert.equal(done.state, "failed");
+    assert.match(done.detail, /extra usage is on/);
+  }
+  assert.ok(alive(t1.pid) && alive(t2.pid), "Claude was never stopped");
+  assert.deepEqual(s.typed(), []);
 });

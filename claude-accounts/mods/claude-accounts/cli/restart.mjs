@@ -158,6 +158,7 @@ import { FILES, cliPath, defaultConfigDir, sleepingFile, stateHome } from "./pat
 import { failure, isAlive, readJson, render, withLock, writeAtomic } from "./files.mjs";
 import { knownAccounts, readSettings, sameEmail } from "./accounts.mjs";
 import { contractUsage } from "./usage.mjs";
+import { refusalOf, refusedText, requireQuota } from "./gate.mjs";
 import { dialogQuestion } from "./dialog.mjs";
 import { orgOfCwd } from "./orgs.mjs";
 import { HC_SEND_TIMEOUT_MS, getTerminal, hasTranscript, hc, inspectTerminal, isIdle, lastPrompt, lastTurn, listClaudeTerminals } from "./terminals.mjs";
@@ -181,6 +182,7 @@ const TIMING = Object.freeze({
   waitPoll: 250,
 });
 const MAX_WAIT_S = 25;
+const CLEARED_MS = 60_000;
 const KEEP_FINAL_MS = 24 * 60 * 60 * 1000;
 
 const FINAL_CODES = Object.freeze({ done: 0, timeout: 4, landedElsewhere: 6, failed: 9, cancelled: 10 });
@@ -937,6 +939,15 @@ async function runItem(home, id, t) {
   // Since when every reading has been a Claude with no session file (D4),
   // null after any other reading.
   let noSessionSince = null;
+  let cleared = null;
+  const mayMove = async () => {
+    if (cleared?.to === item.to && Date.now() - cleared.at < CLEARED_MS) return true;
+    const to = item.to;
+    const why = await refusalOf(home, to);
+    if (why) await mutate(home, id, (current, now) => (current.to === to ? finalize(current, "failed", refusedText(labelOf(known, to), why), now) : "skip"));
+    else cleared = { to, at: Date.now() };
+    return false;
+  };
   // 1. Wait for idle, with no cap.
   for (;;) {
     const own = await ownItem(home, id);
@@ -969,6 +980,7 @@ async function runItem(home, id, t) {
         // sleeping terminal.
         const slept = quit !== null && ["stopping", "asleep"].includes(await sleepState(item.terminal));
         if (!slept && quit?.sessionId && (await hasTranscript(quit.configDir ?? configDirOf(known, item.to), quit.sessionId))) {
+          if (!(await mayMove())) continue;
           line = resumeLine(targetDir(known, item.to), quit.args, quit.sessionId, await lineOptions(home));
           const stopping = await toStopping(home, id, item, { from: quit.account, sessionId: quit.sessionId, args: quit.args });
           if (stopping === null) return;
@@ -1026,6 +1038,7 @@ async function runItem(home, id, t) {
         await finish(home, id, "failed", noConversation(item.terminal, found.sessionId));
         return;
       }
+      if (!(await mayMove())) continue;
       const args = keptArgs(found.argv);
       line = resumeLine(targetDir(known, item.to), args, found.sessionId, await lineOptions(home));
       const told = item.kind === "switch" ? relaunchMessage(labelOf(known, item.to), found.agents, turn?.backgroundAgents ?? 0) : null;
@@ -1327,6 +1340,8 @@ export async function resume(args) {
   if (found.account !== account.id && !(await hasTranscript(found.configDir, found.sessionId))) {
     throw failure(noConversation(terminalId, found.sessionId), 2);
   }
+
+  if (found.account !== account.id) await requireQuota(home, account.id, labelOf(known, account.id));
 
   const job = await underLock(home, known, t, async (doc, now) => {
     // Another resume queued since the lookup above (two at once): the same

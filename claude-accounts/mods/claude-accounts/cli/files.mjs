@@ -193,6 +193,7 @@ function contractAccount(account, usage) {
     lastAuthenticatedAt: account.lastAuthenticatedAt ?? null,
     duplicateOf: account.duplicateOf ?? null,
     signedInAs: account.signedInAs ?? null,
+    extraUsage: account.extraUsage ?? null,
   };
 }
 

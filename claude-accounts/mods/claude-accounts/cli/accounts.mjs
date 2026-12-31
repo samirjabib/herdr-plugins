@@ -42,6 +42,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { planOf } from "../plans.js";
+import { extraUsageOf, extraUsageSettings } from "../quota-gate.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -51,9 +52,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 import { FILES, claudeStateFile, cliPath, defaultConfigDir, orcaRoots, profilesHome, stateHome } from "./paths.mjs";
 import { failure, readJson, rebuildContract, render, withLock, writeAtomic } from "./files.mjs";
+import { EXIT_REFUSED, refusedText, requireQuota } from "./gate.mjs";
+import { readCredentials } from "./keychain.mjs";
 import { afterUse } from "./restart.mjs";
 import { forgetUsage } from "./usage.mjs";
-import { ORGS, effectiveActives, movedScopes, poolOf, readOrgActives, readProfiles, writeOrgActive } from "./orgs.mjs";
+import { ORGS, effectiveActives, movedScopes, poolOf, readOrgActives, readProfileDirs, readProfiles, writeOrgActive } from "./orgs.mjs";
 
 const execFileP = promisify(execFile);
 
@@ -139,7 +142,7 @@ const isDir = (path) => {
 // 5x", "Team Premium", a type the table doesn't know by its raw name, or null.
 
 // The login a config dir's .claude.json names (System default's for null):
-// { email, org, orgUuid, plan }, or null when there's none or it can't be read.
+// { email, org, orgUuid, plan, extraUsage, fetchedAt }, or null when there's none or it can't be read.
 export function folderLogin(configDir, env = process.env) {
   let state;
   try {
@@ -149,7 +152,15 @@ export function folderLogin(configDir, env = process.env) {
   }
   const account = state?.oauthAccount;
   const email = text(account?.emailAddress);
-  return email ? { email, org: text(account.organizationName), orgUuid: text(account.organizationUuid), plan: planOf(account) } : null;
+  if (!email) return null;
+  return {
+    email,
+    org: text(account.organizationName),
+    orgUuid: text(account.organizationUuid),
+    plan: planOf(account),
+    extraUsage: typeof account.hasExtraUsageEnabled === "boolean" ? account.hasExtraUsageEnabled : null,
+    fetchedAt: Number.isFinite(account.profileFetchedAt) ? account.profileFetchedAt : null,
+  };
 }
 
 // ── The state folder's files ────────────────────────────────────────────────
@@ -359,7 +370,11 @@ export async function knownAccounts(home = stateHome(), env = process.env) {
   const all = [...saved, ...adopted];
   // A config dir no saved account has reads as System default.
   const active = activeConfigDir ? (all.find((a) => a.configDir === activeConfigDir)?.id ?? "default") : "default";
-  return { active, activeConfigDir, accounts: [systemDefault, ...all] };
+  const listed = [systemDefault, ...all];
+  const systemDir = defaultConfigDir(env);
+  const others = (await readProfileDirs(env)).filter((dir) => dir !== systemDir && !all.some((a) => a.configDir === dir));
+  const settings = extraUsageSettings([...listed.map((a) => a.login), ...others.map((dir) => folderLogin(dir, env))]);
+  return { active, activeConfigDir, accounts: listed.map((a) => ({ ...a, extraUsage: extraUsageOf(a.login, settings) })) };
 }
 
 function adoptedRows(rows, saved, env) {
@@ -496,8 +511,15 @@ export async function switchOrgAccount(org, target, { onlyFrom }) {
 export async function use(args) {
   const { values, positionals } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true, allowPositionals: true });
   if (positionals.length !== 1) throw usageError("use <id|default>");
+  const home = stateHome();
+  const account = (await knownAccounts(home)).accounts.find((a) => a.id === positionals[0]);
+  if (account?.signedIn && !account.signedInAs) {
+    await requireQuota(home, account.id, account.isDefault ? "System default" : account.email ?? account.id);
+  } else if (account?.isDefault && !(await readCredentials(null)).needsSignIn) {
+    throw failure(refusedText("System default", "nobody can tell which account it is signed in to"), EXIT_REFUSED);
+  }
   const { from, to } = await switchAccount(positionals[0]);
-  const { switchMode } = await readSettings(stateHome());
+  const { switchMode } = await readSettings(home);
   print(values.json, { from, to, switchMode }, from === to ? `Already on ${to}.` : `Switched from ${from} to ${to}.`);
   return 0;
 }

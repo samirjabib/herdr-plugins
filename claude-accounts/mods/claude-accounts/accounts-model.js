@@ -35,6 +35,7 @@
 import { formatDate } from "./format.js";
 import { PAY_PER_USE_TAG, isPayPerUse, autoSwitchSetting } from "./switch-model.js";
 import { SPEND_LIMIT, isSpendLimited } from "./plans.js";
+import { blockedLabel, withLoginNumbers } from "./quota-gate.js";
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v) => (typeof v === "string" && v.trim() !== "" ? v : null);
@@ -84,8 +85,9 @@ const isHerdrFolder = (configDir) => typeof configDir === "string" && HERDR_FOLD
 //   dismissed  the email whose duplicate notice was dismissed (Orca's
 //              claudeCopiedSystemDefaultNoticeDismissed, per email here)
 //   signingIn  startSignIn()'s value while a sign-in tab runs, else null
-export function accountsModel({ accounts, settings, dismissed = null, signingIn = null } = {}) {
+export function accountsModel({ accounts, settings, dismissed = null, signingIn = null, now = Date.now() } = {}) {
   const list = accountsList(accounts);
+  const blocked = new Map(withLoginNumbers(list).map((a) => [a.id, blockedLabel(a, now)]));
   const active = str(isObject(accounts) ? accounts.active : null) ?? "default";
   const def = list.find((a) => a.isDefault === true || a.id === "default") ?? null;
   const defEmail = str(def?.email);
@@ -143,7 +145,7 @@ export function accountsModel({ accounts, settings, dismissed = null, signingIn 
         // An Enterprise or Team login is billed per use (S3): said after its plan.
         badges: [str(a.plan), isPayPerUse(a) ? PAY_PER_USE_TAG : null, isSpendLimited(a) ? SPEND_LIMIT : null, THIS_DEVICE, isActive ? "Active" : null].filter(Boolean),
         subtitle: needsSignIn && !signedInAs ? "Sign in again to use this account" : [str(a.org), date].filter(Boolean).join(" · "),
-        hint: signedInAs ? `Now signed in as ${signedInAs}` : null,
+        hint: signedInAs ? `Now signed in as ${signedInAs}` : !isActive && !needsSignIn ? (blocked.get(a.id) ?? null) : null,
         // S6: whether this account's own login is there, said on the row; the
         // Sign in button shows only when it isn't (an expired token Claude
         // refreshes on its own still counts as signed in).
@@ -153,7 +155,7 @@ export function accountsModel({ accounts, settings, dismissed = null, signingIn 
         needsSignIn,
         // Orca disables picking an account that needs sign-in (the CLI's
         // `use` refuses one with no login, exit 5).
-        canSelect: !isActive && !needsSignIn,
+        canSelect: !isActive && !needsSignIn && !blocked.get(a.id),
       };
     }),
     empty: saved.length === 0 ? "No other accounts" : null,

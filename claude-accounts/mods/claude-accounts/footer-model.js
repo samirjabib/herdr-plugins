@@ -43,6 +43,7 @@ import { formatPercent, formatDuration, formatResetsIn, formatUpdated, colorToke
 import { MOD, readRestart, readPendingSwitch, readLoginLink } from "./store.js";
 import { PAY_PER_USE_TAG, isPayPerUse, readAutoSwitch } from "./switch-model.js";
 import { SPEND_LIMIT, isSpendLimited } from "./plans.js";
+import { blockedLabel, withLoginNumbers } from "./quota-gate.js";
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
@@ -445,7 +446,7 @@ function inlineBars(account, now) {
   });
 }
 
-function accountRow(a, active, now, busy) {
+function accountRow(a, active, now, busy, blocked) {
   const signIn = a.needsSignIn ? a.id : null;
   const api = !signIn && showsApiUsage(a);
   const bars = active || signIn || api ? [] : inlineBars(a, now);
@@ -459,14 +460,15 @@ function accountRow(a, active, now, busy) {
     hint: signIn ? (a.signedInAs ? nowSignedInAs(a.signedInAs) : SIGN_IN_HINT) : null,
     signIn,
     bars,
-    status: !active && spendLimited(a) ? SPEND_LIMIT : api && !active ? API_USAGE : !active && !signIn && bars.length === 0 && a.error ? errorCopy(a.error, a.errorDetail).label : null,
-    disabled: busy || (!signIn && active),
+    status: !active && spendLimited(a) ? SPEND_LIMIT : api && !active ? API_USAGE : !active && !signIn && bars.length === 0 && a.error ? errorCopy(a.error, a.errorDetail).label : !signIn && blocked ? blocked : null,
+    disabled: busy || (!signIn && (active || Boolean(blocked))),
   };
 }
 
 export function panelModel({ doc, now = Date.now(), busy = false, error = null } = {}) {
   const active = activeAccount(doc);
   const accounts = Array.isArray(doc?.accounts) ? doc.accounts : [];
+  const blocked = new Map(withLoginNumbers(accounts).map((a) => [a.id, a.id === active?.id ? null : blockedLabel(a, now)]));
   return {
     title: "Claude",
     updated: formatUpdated(active?.usageUpdatedAt ?? null, now),
@@ -478,7 +480,7 @@ export function panelModel({ doc, now = Date.now(), busy = false, error = null }
     // login, shows only while it's the active one (S10).
     rows: accounts
       .filter((a) => (a.id === active?.id ? a.needsSignIn : !a.isDefault))
-      .map((a) => accountRow(a, a.id === active?.id, now, busy === true)),
+      .map((a) => accountRow(a, a.id === active?.id, now, busy === true, blocked.get(a.id))),
     empty: accounts.some((a) => a.id !== active?.id && !a.isDefault) ? null : "No other accounts",
     error,
     manage: "Manage Accounts…",

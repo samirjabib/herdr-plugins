@@ -177,8 +177,7 @@ the same files and run the same commands: see [CONTRACT.md](CONTRACT.md).
     most room left (95 minus its most used of the two), through `use`'s own
     path, so the switch setting applies to running terminals as for a click.
   - Eligible: a saved account on a Max or Pro plan, signed in as itself, and
-    both windows under 95%. Nobody runs Claude on the other accounts, so their
-    tokens lapse and their numbers age: their last numbers count, a window past
+    every window under 95% on numbers read in the last hour. A window past
     its reset counts as empty, and fresh numbers win a tie on room. Never
     Enterprise or Team (billed per use), never one at its monthly spend
     limit (see "Monthly spend limit"), never System default or
@@ -199,9 +198,9 @@ the same files and run the same commands: see [CONTRACT.md](CONTRACT.md).
   `harness/claude-profiles.tsv` (`name<TAB>org<TAB>dir<TAB>default`), each
   org has its own pool and its own active account: the accounts whose config
   folder is one of that org's rows (System default is `~/.claude`), and with
-  `harness/providers.tsv` only those whose login's provider may fuel the org
-  (pools, Samir 2026-12-01: "ag usa samireveloper96 y samiruseclaue, personal
-  usa las 3, y cs de cs"). A folder no row lists, like Herdr's own account
+  `harness/providers.tsv` only those whose login is granted to the org there
+  (changed in Collie Settings, Claude accounts; one login may serve cs, ag and
+  personal at once, each through that org's own folder). A folder no row lists, like Herdr's own account
   homes (their links point at `~/.claude`), is in no org's pool, and no org
   ever gets another org's folder: a switch into it would resume on another
   org's transcripts. With a table of no rows, `providers.tsv` alone places
@@ -215,9 +214,8 @@ the same files and run the same commands: see [CONTRACT.md](CONTRACT.md).
     Samir 2026-11-30): id `tsv:<row name>`, its config folder as-is (never
     copied, provisioned, linked into or deleted; `remove` refuses it: drop the
     row in mac-workspace instead), signed in with that folder's own /login.
-    A row serves only its own org's pool, whatever its login's provider may
-    fuel, so cs and ag never get another org's folder and ag stays on its own
-    account while personal switches. `~/.claude` stays System default, and a
+    A row serves only its own org's pool, and only while its login is granted
+    to that org, so no org gets another org's folder. `~/.claude` stays System default, and a
     folder a saved account already has stays that account.
   - The automatic switch runs per org, cs, then ag, then personal: each
     org's account at the line moves to the account of its own pool with the
@@ -235,8 +233,14 @@ the same files and run the same commands: see [CONTRACT.md](CONTRACT.md).
     account takes the freshest numbers any account of its login has, so
     when that login hits its limit in one org's folder, every org using it
     switches within its own pool. A target is never at the line on any
-    window (5-hour, weekly, monthly spend), and one never read, by itself or
-    by its login elsewhere, is no target: nothing says it has room.
+    window (5-hour, weekly, Fable, monthly spend).
+  - Never on extra usage (`quota-gate.js`, the rule of mac-workspace's
+    `lib/claude_providers.py`): the picker, Move this session to…, the
+    automatic switch and a waiting restart move no session onto an account at
+    95% of a window, with extra usage on, or whose extra usage setting or
+    quota (last read over an hour ago, by itself or by its login elsewhere)
+    can't be read. The row says why; picking one with an old reading reads it
+    first.
   - A Claude running on an account that is no org's active one (System
     default's `~/.claude`, a `/login` by hand) is checked too: when that
     login is at the line or its spend limit, the terminal restarts on its

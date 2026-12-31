@@ -44,6 +44,7 @@
 
 import { parseArgs } from "node:util";
 import { hasPlanWindows, isAutoSwitchPlan, isSpendLimited, planByName } from "../plans.js";
+import { refusal, withLoginNumbers } from "../quota-gate.js";
 import { FILES, stateHome } from "./paths.mjs";
 import { failure, readJson, rebuildContract, render, withLock, writeAtomic } from "./files.mjs";
 import { knownAccounts, readSettings, sameEmail, switchAccount, switchOrgAccount } from "./accounts.mjs";
@@ -122,29 +123,6 @@ function withSameLogin(active, def, now) {
 
 const sameLogin = (a, b) => sameEmail(a.email, b.email) && (a.org ?? null) === (b.org ?? null);
 
-// One login, one quota (local-215 S2, Samir 2026-12-01: "treat one account shared by several
-// orgs dirs as one quota"): mac-workspace runs one Claude login in several dirs (ag's and
-// personal's samirdeveloper96), each read on its own. Every account takes the freshest numbers
-// any account of its login has, so a limit hit in one org's dir is a limit in every org's dir.
-// Its own sign-in state stays its own (the login in its folder is what Claude runs on).
-const hasRead = (a) => isNumber(a?.usageUpdatedAt) && a.usageUpdatedAt > 0;
-export function withLoginNumbers(accounts) {
-  return accounts.map((a) => {
-    if (a.signedInAs || !a.email) return a;
-    let best = hasRead(a) ? a : null;
-    for (const b of accounts) {
-      if (b === a || b.signedInAs || !hasRead(b) || !sameLogin(a, b)) continue;
-      if (!best || b.usageUpdatedAt > best.usageUpdatedAt) best = b;
-    }
-    if (!best || best === a) return a;
-    return { ...a, usage: best.usage, usageUpdatedAt: best.usageUpdatedAt, error: best.error ?? null };
-  });
-}
-
-// Numbers it was ever read with, by itself or its login (local-215 S1, "never target an
-// account at its limit"): one never read is no target, since nothing says it has room.
-const isKnown = (a) => hasRead(a) || WINDOWS.some((k) => isNumber(a?.usage?.[k]?.percent));
-
 export function pickAutoSwitch(doc, { now = Date.now(), line = SWITCH_LINE, excluded = [], teamSeats = false } = {}) {
   const accounts = withLoginNumbers(Array.isArray(doc?.accounts) ? doc.accounts : []);
   const def = accounts.find((a) => a.isDefault) ?? null;
@@ -154,14 +132,12 @@ export function pickAutoSwitch(doc, { now = Date.now(), line = SWITCH_LINE, excl
   if (!isFresh(active, now)) return { action: "none", reason: "stale" };
   const full = tightest(active);
   if (full.percent < line) return { action: "none", reason: "underLine" };
-  // A target only needs its own login. Nobody runs Claude on the other
-  // accounts, so their tokens lapse and their numbers age: the last ones
-  // count, a window past its reset counts as empty, and fresh numbers win a
-  // tie on room.
+  // A window past its reset counts as empty, and fresh numbers win a tie on
+  // room.
   let best = null;
   for (const a of accounts) {
     if (a.id === active.id || a.isDefault || sameLogin(a, active)) continue;
-    if (!isAutoSwitchEligible(a, { excluded, teamSeats }) || !isSignedIn(a) || !isKnown(a)) continue;
+    if (!isAutoSwitchEligible(a, { excluded, teamSeats }) || !isSignedIn(a) || refusal(a, now)) continue;
     const room = line - tightest(withoutPastWindows(a, now)).percent;
     const fresh = isFresh(a, now);
     if (room > 0 && (!best || room > best.room || (room === best.room && fresh && !best.fresh))) best = { id: a.id, room, fresh };
@@ -232,7 +208,7 @@ export function pickOrgAutoSwitch(doc, { org, active, pool, ...options }) {
 // started by hand), so the per-org check never sees it fill up. Each such
 // session whose account is at the line moves to the account its folder's
 // org runs on (actives[org], "none" outside the orgs), unless that org is
-// pinned or its account is at the line too. Numbers: the account's own,
+// pinned or its account takes no session (quota-gate.js). Numbers: the account's own,
 // System default's borrowed from the saved account of the same login when
 // its own aren't fresh. Within a window usage only grows, so numbers past
 // FRESH_MS still say "at the line" until their window resets.
@@ -265,7 +241,7 @@ export function pickSessionMoves(doc, { sessions, actives, pinned = new Set(), n
     const to = actives[org];
     if (!s.account || !to || pinned.has(org) || sameAccount(s.account, to)) continue;
     const at = full(loginOf(s.account));
-    if (!at || full(loginOf(to))) continue;
+    if (!at || refusal(loginOf(to), now)) continue;
     const key = `${org}\t${s.account}\t${to}`;
     const m = moves.get(key) ?? { org, from: s.account, to, terminals: [], window: at.window, percent: at.percent };
     m.terminals.push(s.terminal);
