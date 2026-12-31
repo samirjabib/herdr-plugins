@@ -191,3 +191,17 @@ test("helpers alone don't widen the chart: they tuck under their agent, in a sta
     assert.equal(c.threads.length, 24);
   }
 });
+
+test("a sub-agent that launched helpers of its own keeps a full card, so they stay on the map", () => {
+  const list = [lead, term("a", { parent: "lead" }), term("b", { parent: "a", cwd: term("a").cwd, inPane: false })];
+  const b = map.forest(list, list, "personal", new Map([["b", [{ title: "Find drafts" }]]]))[0].kids[0].kids[0];
+  assert.equal(b.agent.address, "b");
+  assert.deepEqual(b.kids.map((k) => k.helper.title), ["Find drafts"]);
+});
+
+test("a lead that waits on you gets the full height, so its question fits", () => {
+  const list = [lead, term("a", { parent: "lead" })];
+  const h = (waiting) => map.chart(map.forest(list, list, "personal", new Map(), waiting), { width: 4000 }).cards.find((c) => c.id === "lead").h;
+  assert.equal(h(new Map([["lead", { question: "Ship it?" }]])), map.CARD.h);
+  assert.equal(h(new Map()), map.CARD.lead);
+});

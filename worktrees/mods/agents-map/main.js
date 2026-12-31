@@ -74,6 +74,7 @@ export default class AgentsMap extends View {
       const byPid = new Map(list.filter((a) => a.pid).map((a) => [String(a.pid), a.address]));
       const h = byPid.size ? await exec("/usr/bin/python3", [`${appHome()}/mods/agents-map/helpers.py`, ...byPid.keys()]).catch(() => null) : null;
       if (h?.code === 0) try { this.helpers = new Map(Object.entries(JSON.parse(h.stdout)).map(([pid, found]) => [byPid.get(pid), found])); } catch {}
+      this.readOrg = org;
       if (JSON.stringify([this.work, this.asks, [...this.steps], [...this.helpers]]) !== before) cx.notify();
     } finally { this.reading = false; }
   }
@@ -85,24 +86,27 @@ export default class AgentsMap extends View {
       const tab = focused()?.tab;
       const here = () => panes().filter((p) => p.tab === tab);
       const mine = here().find((p) => p.mod === "agents-map");
-      if (!mine) return;
-      if (!here().some((p) => p.pane === this.side)) {
-        const before = new Set(here().map((p) => p.pane));
-        run("pane.split", { direction: "right", pane: mine.pane, argv: ["/bin/cat"] });
-        this.side = null;
-        for (let i = 0; i < 40 && !this.side; i += 1) {
-          await cx.sleep(50);
-          this.side = here().find((p) => !before.has(p.pane) && p.terminal)?.pane ?? null;
+      if (!mine || this.opening) return;
+      this.opening = true;
+      try {
+        if (!here().some((p) => p.pane === this.side)) {
+          const before = new Set(here().map((p) => p.pane));
+          run("pane.split", { direction: "right", pane: mine.pane, argv: ["/bin/cat"] });
+          this.side = null;
+          for (let i = 0; i < 40 && !this.side; i += 1) {
+            await cx.sleep(50);
+            this.side = here().find((p) => !before.has(p.pane) && p.terminal)?.pane ?? null;
+          }
+          await cx.sleep(250);
         }
-        await cx.sleep(250);
-      }
-      if (!this.side) return;
-      const a = this.list().find((x) => x.address === this.picked);
-      const program = terminals().find((x) => x.address === this.picked)?.program;
-      setShared("agents-map.side", { pane: this.side, terminal: this.picked, title: a?.title, cwd: a?.cwd, program });
-      run("pane.focus", { pane: this.side });
-      run("terminal.show", { terminal: this.picked, pane: this.side });
-      cx.notify();
+        if (!this.side) return;
+        const a = this.list().find((x) => x.address === this.picked);
+        const program = terminals().find((x) => x.address === this.picked)?.program;
+        setShared("agents-map.side", { pane: this.side, terminal: this.picked, title: a?.title, cwd: a?.cwd, program });
+        run("pane.focus", { pane: this.side });
+        run("terminal.show", { terminal: this.picked, pane: this.side });
+        cx.notify();
+      } finally { this.opening = false; }
     });
   }
 
@@ -214,7 +218,7 @@ export default class AgentsMap extends View {
     const org = shared("spaces.org") ?? "all";
     const list = this.list();
     const waiting = waitingOf(this.asks, list);
-    const roots = forest(list, terminals(), org, this.helpers);
+    const roots = forest(list, terminals(), org, this.helpers, waiting);
     if (!roots.length) return root.child(div().size_full().flex().items_center().justify_center().text_size(13).text_color(t.dim).child("No agents running. They show up here when they start."));
     const room = { width: this.size.width - PAD * 2, height: this.size.height - PAD * 2 };
     const drawing = chart(roots, room);
@@ -237,6 +241,10 @@ export default class AgentsMap extends View {
       }
     };
     roots.forEach((r) => grow(r.id, 0));
+    if (this.readOrg && this.readOrg !== org && !this.reading && !this.catching) {
+      this.catching = true;
+      cx.timer.after(0, (cx) => { this.catching = false; cx.spawn((cx) => this.refresh(cx)); });
+    }
     this.reveal([...nodes.keys()], cx);
     threads.sort((a, b) => a.waits - b.waits);
     const w = (drawing.w + PAD * 2) * s, h = (drawing.h + PAD * 2) * s;

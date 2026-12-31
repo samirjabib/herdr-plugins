@@ -66,16 +66,16 @@ function helperNodes(owner, found) {
   return shown.map((h, i) => ({ id: `help-${owner}-${i}`, helper: { title: h.title, address: h.address ?? owner, status: h.status ?? "working" }, kids: [] }));
 }
 
-export function forest(list, terminals, org = "all", helpers = new Map()) {
+export function forest(list, terminals, org = "all", helpers = new Map(), waiting = new Map()) {
   const orgOf = (a) => orchOf(a.name) ?? (orgRootOf(a.cwd) || orgOfDir(a.cwd));
   const shown = org === "all" ? list : list.filter((a) => orgOf(a) === org);
   const parents = parentsOf(shown, terminals);
-  const nodes = new Map(shown.map((a) => [a.address, { id: a.address, agent: a, short: Boolean(orchOf(a.name)), kids: [] }]));
+  const nodes = new Map(shown.map((a) => [a.address, { id: a.address, agent: a, short: Boolean(orchOf(a.name)) && !waiting.has(a.address), kids: [] }]));
   const roots = [];
   const seats = new Map();
   const byAddress = new Map(shown.map((a) => [a.address, a]));
   const starts = new Set(parents.values());
-  const small = (a) => a.inPane === false && a.status !== "blocked" && !starts.has(a.address) && byAddress.get(parents.get(a.address))?.cwd === a.cwd;
+  const small = (a) => a.inPane === false && a.status !== "blocked" && !starts.has(a.address) && !helpers.get(a.address)?.length && !waiting.has(a.address) && byAddress.get(parents.get(a.address))?.cwd === a.cwd;
   const found = new Map(shown.map((a) => [a.address, []]));
   for (const a of shown.filter(small)) found.get(parents.get(a.address)).push({ title: a.title, address: a.address, status: a.status });
   for (const a of shown) found.get(a.address).push(...(helpers.get(a.address) ?? []));
