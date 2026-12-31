@@ -233,6 +233,24 @@ go to sleep and come back where they were.
   space freed.
 - **Buttons.** The switcher has "+ New worktree" and "Clean up…"; the create,
   remove and clean up dialogs have Cancel and their action. The keys still work.
+- **Agents map** (`agents-map`, local-478): the same agents as an org chart, in a tab.
+  Open it with the map icon in the Agents heading or `Agents map` in the palette. The
+  org's lead on top, its agents under it, and under each the ones it started (terminal
+  parent, else `mw.requester`, else the org's lead). It follows the picked space's org.
+  - **A card** says the project and the ticket (`collie-ledger ticket work`), what the
+    agent does, the open step of its worktree's feature doc, and its PR number (a click
+    opens it). A card that waits on you shows the question (`ws asks`) and its thread
+    lights up.
+  - **Helpers** are small cards under the agent that launched them: sub-agents without a
+    pane in the same folder, and Claude's own in-process sub-agents. `helpers.py` finds
+    those by the process under the agent's terminal and reads only their `meta.json`
+    (title, finished), never a transcript; one silent for 30 minutes is taken as over.
+    Past four, the rest is a count. A click opens the agent that launched it.
+  - **Threads** draw themselves from the lead down, and a new agent's when it shows up.
+  - **A click** on a card shows its real terminal in a pane beside the map; the next click
+    reuses the pane. Closing that pane leaves the agent running.
+  - Data is read every 15 s. The rules shared with `agents-tree` are copies (a mod can't
+    import another), held equal by `test/agents-map-model.test.js`.
 - **The layout** (`collie-sheeps`, "Collie Sheeps": Collie's sibling): Herdr 0.1.19's look
   (local-303). The window is the chrome, and one rounded sheet holds the panes and the right
   panel; panes sit 1 px apart, the ones you are not in fade (`veil` 0.15), and each pane's
@@ -246,6 +264,6 @@ go to sleep and come back where they were.
   installing removes that copy (the install's manifest owns it), so switch to
   it with `herdr-app do layout.switch '{"name":"collie-sheeps"}'`.
 
-**Updates.** The seven mods are copies of Herdr's shipped ones, so they don't
+**Updates.** Its mods, except `agents-map`, are copies of Herdr's shipped ones, so they don't
 follow Herdr's updates. If Herdr's own spaces list or pane header gains
 something, clone it again and reapply this plugin's changes.
