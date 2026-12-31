@@ -129,7 +129,10 @@ export function orgsOfAccount(account, rows, env = process.env) {
     if (!Array.isArray(rows.providers)) return new Set([own]);
     return byProvider(account, rows.providers).has(own) ? new Set([own]) : new Set();
   }
-  if (Array.isArray(rows?.providers)) return byProvider(account, rows.providers);
+  if (Array.isArray(rows?.providers)) {
+    const granted = byProvider(account, rows.providers);
+    return granted.has("cs") && granted.has("ag") ? new Set([...granted].filter((o) => o === "personal")) : granted;
+  }
   const own = orgOfAccount(account, rows, env);
   return new Set(own ? [own] : []);
 }
@@ -143,7 +146,7 @@ export function isGranted(account, rows, env = process.env) {
 
 export async function poolAt(cwd, accounts, env = process.env) {
   const rows = await readProfiles(env);
-  const org = rows?.length > 0 ? await orgOfCwd(cwd, env) : null;
+  const org = rows?.length > 0 || rows?.providers ? await orgOfCwd(cwd, env) : null;
   return org ? { org, ids: poolOf(org, accounts, rows, env) } : null;
 }
 

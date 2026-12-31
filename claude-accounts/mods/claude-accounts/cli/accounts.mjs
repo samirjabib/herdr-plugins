@@ -517,14 +517,24 @@ export async function switchOrgAccount(org, target, { onlyFrom }) {
   return { from, to, scopes };
 }
 
+async function runsEverywhere(home, known, account) {
+  if (known.active !== account.id || (known.activeConfigDir || null) !== account.configDir) return false;
+  const rows = await readProfiles();
+  if (!rows) return true;
+  const actives = effectiveActives({ known, rows, orgDirs: await readOrgActives(home) });
+  return ORGS.every((org) => actives[org] === account.id || !poolOf(org, known.accounts, rows).has(account.id));
+}
+
 export async function use(args) {
   const { values, positionals } = parseArgs({ args, options: { json: { type: "boolean" } }, strict: true, allowPositionals: true });
   if (positionals.length !== 1) throw usageError("use <id|default>");
   const home = stateHome();
-  const account = (await knownAccounts(home)).accounts.find((a) => a.id === positionals[0]);
-  if (account?.signedIn && !account.signedInAs) {
+  const known = await knownAccounts(home);
+  const account = known.accounts.find((a) => a.id === positionals[0]);
+  const moves = !account || !(await runsEverywhere(home, known, account));
+  if (moves && account?.signedIn && !account.signedInAs) {
     await requireQuota(home, account.id, account.isDefault ? "System default" : account.email ?? account.id);
-  } else if (account?.isDefault && !(await readCredentials(null)).needsSignIn) {
+  } else if (moves && account?.isDefault && !(await readCredentials(null)).needsSignIn) {
     throw failure(refusedText("System default", "nobody can tell which account it is signed in to"), EXIT_REFUSED);
   }
   const { from, to } = await switchAccount(positionals[0]);

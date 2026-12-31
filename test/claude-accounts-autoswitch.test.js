@@ -1495,3 +1495,56 @@ test("picker-shared-accounts S2: a per-org switch keeps the limit of an email re
   assert.equal(s.read("active.cs"), own);
   assert.equal(check(10), "switch");
 });
+
+test("picker-shared-accounts: `use` on the account every org already runs still answers 0 at its limit, and is refused when an org would move to it", () => {
+  const s = sandbox();
+  const dirs = accounts(s, [{ id: M1, type: MAX, session: 99, weekly: 10 }, { id: M2, type: MAX, session: 5, weekly: 5 }], M1);
+  const r = s.cli(["use", M1]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Already on/);
+  assert.equal(s.read("active"), dirs[M1]);
+
+  const ws = sandbox({ workspace: true });
+  const { own, other } = sharedPair(ws);
+  writeFileSync(join(ws.state, "active"), own);
+  assert.equal(ws.cli(["use", "tsv:ag"]).status, 0, "global and ag are on it already");
+  writeFileSync(join(ws.state, "active.ag"), other);
+  assert.equal(ws.cli(["use", "tsv:ag"]).status, 12, "ag would move onto a full account");
+  assert.equal(ws.read("active.ag"), other);
+});
+
+test("picker-shared-accounts S2: a blocked row says why even when it would say API usage or a read error", () => {
+  for (const [plan, extra] of [["Enterprise", {}], ["Max", { error: "unavailable" }]]) {
+    const doc = readAccounts(JSON.stringify(docOf("m1", acct("m1", "Max", 1, 1), acct("m2", plan, null, null, { extraUsage: "on", ...extra }))));
+    const row = panelModel({ doc, now: NOW }).rows.find((r) => r.id === "m2");
+    assert.deepEqual([row.status, row.disabled], ["Extra usage is on", true], plan);
+  }
+});
+
+test("picker-shared-accounts S1: with providers.tsv and no profile rows, a terminal's org still limits its accounts", async () => {
+  const s = sandbox({ workspace: true });
+  const cwd = join(s.box, "ws", "cs", "site");
+  mkdirSync(cwd, { recursive: true });
+  orgRows(s, []);
+  providerRows(s, [["use", "useclaude", "ag"], ["cold", "cold", "cs"]]);
+  const { poolAt } = await import("../claude-accounts/mods/claude-accounts/cli/orgs.mjs");
+  const list = [{ id: "u", email: "useclaude@x.io", configDir: "/p/u" }, { id: "c", email: "cold@x.io", configDir: "/p/c" }];
+  const pool = await poolAt(cwd, list, { HOME: s.home, CLAUDE_ACCOUNTS_WORKSPACE: join(s.box, "ws") });
+  assert.deepEqual([pool.org, [...pool.ids]], ["cs", ["c"]]);
+});
+
+test("picker-shared-accounts S2: no session moves to System default when only its own folder is refused, whatever its login's other folder says", () => {
+  const def = (extra = {}) => ({ ...acct("default", "Max", null, null, { email: "same@x.io", org: "one", usage: null, usageUpdatedAt: null, duplicateOf: "m2", ...extra }), isDefault: true, configDir: null });
+  const same = acct("m2", "Max", 5, 5, { email: "same@x.io", org: "one" });
+  const moves = (d) => pickSessionMoves(docOf("default", d, same, acct("m1", "Max", 97, 40)), { sessions: [{ terminal: "t1", account: "m1", org: "cs" }], actives: { cs: "default" }, now: NOW }).length;
+  assert.equal(moves(def()), 1);
+  for (const extra of [{ exhaustedUntil: NOW + HOUR }, { extraUsage: null }, { granted: false }]) assert.equal(moves(def(extra)), 0, JSON.stringify(extra));
+});
+
+test("picker-shared-accounts S3: with no profile rows a folder is never in both cs and ag, whatever the grant", () => {
+  const rows = [];
+  rows.providers = parseProviders("use\tuseclaude\tcs,ag,personal\ndev\tdev96\tag,personal");
+  const list = [{ id: "u", email: "useclaude@x.io", configDir: "/p/u" }, { id: "d", email: "dev96@x.io", configDir: "/p/d" }];
+  const pools = ["cs", "ag", "personal"].map((org) => [...poolOf(org, list, rows, { HOME: "/h" })]);
+  assert.deepEqual(pools, [[], ["d"], ["u", "d"]]);
+});

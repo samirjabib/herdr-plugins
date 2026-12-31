@@ -95,6 +95,11 @@ export function refusalIn(accounts, id, now = Date.now()) {
   return refusal(withLoginNumbers(accounts).find((a) => a.id === id), now);
 }
 
+export function needsReading(accounts, id, now = Date.now()) {
+  const account = withLoginNumbers(accounts).find((a) => a.id === id);
+  return Boolean(account) && !quotaIsRead(account, now) && refusal({ ...account, usage: null, elsewhere: [] }, now) === QUOTA_UNREAD;
+}
+
 export function blockedLabel(account, now = Date.now()) {
   const why = refusal(account, now);
   return why && why !== QUOTA_UNREAD ? why.charAt(0).toUpperCase() + why.slice(1) : null;

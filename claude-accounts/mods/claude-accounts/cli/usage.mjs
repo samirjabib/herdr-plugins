@@ -604,7 +604,7 @@ export async function readAccountNow(home, id) {
   const known = await knownAccounts(home);
   const account = known.accounts.find((a) => a.id === id);
   if (!account) return;
-  const run = { home, env: process.env, refresh: true, force: false, active: known.active };
+  const run = { home, env: process.env, refresh: true, force: true, active: known.active };
   const signal = AbortSignal.timeout(READ_DEADLINE_MS);
   const { mine, busy } = await claim(run, [account], known.accounts);
   await Promise.all([...mine.map((claimed) => readAndMerge(run, claimed, signal)), ...busy.map((a) => awaitClaim(run, a, signal))]);

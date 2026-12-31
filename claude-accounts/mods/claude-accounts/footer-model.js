@@ -460,7 +460,7 @@ function accountRow(a, active, now, busy, blocked) {
     hint: signIn ? (a.signedInAs ? nowSignedInAs(a.signedInAs) : SIGN_IN_HINT) : null,
     signIn,
     bars,
-    status: !active && spendLimited(a) ? SPEND_LIMIT : api && !active ? API_USAGE : !active && !signIn && bars.length === 0 && a.error ? errorCopy(a.error, a.errorDetail).label : !signIn && blocked ? blocked : null,
+    status: !active && spendLimited(a) ? SPEND_LIMIT : !signIn && blocked ? blocked : api && !active ? API_USAGE : !active && !signIn && bars.length === 0 && a.error ? errorCopy(a.error, a.errorDetail).label : null,
     disabled: busy || (!signIn && (active || Boolean(blocked))),
   };
 }

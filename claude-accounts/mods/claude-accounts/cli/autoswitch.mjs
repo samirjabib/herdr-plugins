@@ -241,7 +241,7 @@ export function pickSessionMoves(doc, { sessions, actives, pinned = new Set(), n
     const to = actives[org];
     if (!s.account || !to || pinned.has(org) || sameAccount(s.account, to)) continue;
     const at = full(loginOf(s.account));
-    if (!at || refusal(loginOf(to), now)) continue;
+    if (!at || refusal(byId(to), now)) continue;
     const key = `${org}\t${s.account}\t${to}`;
     const m = moves.get(key) ?? { org, from: s.account, to, terminals: [], window: at.window, percent: at.percent };
     m.terminals.push(s.terminal);

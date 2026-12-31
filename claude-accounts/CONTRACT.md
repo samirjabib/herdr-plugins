@@ -181,7 +181,7 @@ An unknown account exits 7. A saved account whose folder has no login, or
 someone else's (`signedInAs`), exits 5 ("Sign in to this Claude account again
 before selecting it."). An account whose Keychain login lapsed (its folder
 still holds its own login, and `needsSignIn` is true from the last usage
-read) is selected, as in Orca, and its card asks you to sign in again, while
+read) is selected while its last numbers are under an hour old, and its card asks you to sign in again, while
 `resume` to it exits 5.
 
 An account that can't take a session exits 12 and nothing changes: not granted

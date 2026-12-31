@@ -1,12 +1,12 @@
-import { QUOTA_UNREAD, refusalIn } from "../quota-gate.js";
+import { needsReading, refusalIn } from "../quota-gate.js";
 import { failure, rebuildContract } from "./files.mjs";
 import { readAccountNow } from "./usage.mjs";
 
 export const EXIT_REFUSED = 12;
 
 export async function refusalOf(home, id) {
-  const why = refusalIn((await rebuildContract(home)).accounts, id);
-  if (why !== QUOTA_UNREAD) return why;
+  const { accounts } = await rebuildContract(home);
+  if (!needsReading(accounts, id)) return refusalIn(accounts, id);
   await readAccountNow(home, id);
   return refusalIn((await rebuildContract(home)).accounts, id);
 }
