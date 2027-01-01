@@ -41,6 +41,7 @@ export default class AgentsMap extends View {
     this.input = InputState.new({ placeholder: "Or write your answer" });
     this.input.on("change", () => { this.draftAsk = this.input.value() ? this.draftAsk ?? this.shownAsk : null; });
     this.input.on("submit", (_e, cx) => {
+      if (this.sending.has(this.picked)) return;
       const text = this.input.value(), id = this.draftAsk ?? this.shownAsk;
       this.draftAsk = this.shownAsk;
       if (text.trim() && id) cx.spawn((cx) => answer(this, text, id, cx));
