@@ -153,7 +153,7 @@ export function board(list, terminals, { org = "all", helpers = new Map(), waiti
     if (!o.groups.has(name)) o.groups.set(name, { id: `box-${o.org}-${name}`, name, all: [] });
     o.groups.get(name).all.push(entry(a));
   }
-  const big = (e) => e.agent.status === "working" || e.agent.status === "blocked" || waiting.has(e.agent.address) || e.subs.some((x) => x.status === "working");
+  const big = (e) => e.agent.status === "working" || e.agent.status === "blocked" || waiting.has(e.agent.address) || Boolean(helpers.get(e.agent.address)?.length) || e.subs.some((x) => x.status === "working");
   const group = ({ id, name, all }) => {
     const mates = Map.groupBy(all.filter((e) => e.job.ticket), (e) => e.job.ticket);
     const items = [], idle = [], seen = new Set();
