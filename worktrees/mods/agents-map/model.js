@@ -125,7 +125,7 @@ export function board(list, terminals, { org = "all", helpers = new Map(), waiti
   const parents = parentsOf(shown, terminals);
   const byAddress = new Map(shown.map((a) => [a.address, a]));
   const starts = new Set(parents.values());
-  const inside = (a) => a.inPane === false && !orchOf(a.name) && a.status !== "blocked" && !starts.has(a.address) && !helpers.get(a.address)?.length && !waiting.has(a.address) && byAddress.get(parents.get(a.address))?.cwd === a.cwd;
+  const inside = (a) => a.inPane === false && Boolean(a.cwd) && !orchOf(a.name) && a.status !== "blocked" && !starts.has(a.address) && !helpers.get(a.address)?.length && !waiting.has(a.address) && byAddress.get(parents.get(a.address))?.cwd === a.cwd;
   const agents = new Set(list.map((a) => a.address));
   const entry = (a) => {
     const subs = [...shown.filter((x) => inside(x) && parents.get(x.address) === a.address).map((x) => ({ title: x.title, address: x.address, status: x.status, since: x.since ?? null })),
@@ -145,8 +145,8 @@ export function board(list, terminals, { org = "all", helpers = new Map(), waiti
   let boss = null;
   for (const a of shown) {
     const role = orchOf(a.name);
-    if (role === "workspace") { boss = entry(a); continue; }
-    if (role) { const o = seat(role); o.lead = a; o.entry = entry(a); continue; }
+    if (role === "workspace" && !boss) { boss = entry(a); continue; }
+    if (role && role !== "workspace" && !seat(role).lead) { const o = seat(role); o.lead = a; o.entry = entry(a); continue; }
     if (inside(a)) continue;
     const o = seat(orgOf(a));
     const name = projectOf(a.cwd)?.name ?? "No project";
@@ -168,7 +168,7 @@ export function board(list, terminals, { org = "all", helpers = new Map(), waiti
     const places = new Set(all.filter((e) => e.worktree).map((e) => e.place));
     return { id, name, worktrees: places.size, items, idle, waits: all.some((e) => waiting.has(e.agent.address)) };
   };
-  return { boss: boss?.agent ?? null, bossEntry: boss, orgs: [...orgs.values()].map((o) => ({ ...o, groups: [...o.groups.values()].map(group) })) };
+  return { boss: boss?.agent ?? null, bossEntry: boss, orgs: [...orgs.values()].map((o) => ({ ...o, leadWaits: Boolean(o.lead) && waiting.has(o.lead.address), groups: [...o.groups.values()].map(group) })) };
 }
 
 const entriesOf = (group) => [...group.items.flatMap((i) => (i.cards ? [...i.cards, ...i.idle] : [i])), ...group.idle];
@@ -179,7 +179,9 @@ export function entries(b) {
 
 export const orderOf = (b) => entries(b).map((e) => e.agent.address);
 
-export const cardHeight = (e) => BOX.inner * 2 + BOX.place + BOX.name + BOX.line + (e.rows.length ? BOX.rowsTop + e.rows.length * BOX.row : 0);
+const rowsHeight = (e) => (e?.rows.length ? BOX.rowsTop + e.rows.length * BOX.row : 0);
+export const cardHeight = (e) => BOX.inner * 2 + BOX.place + BOX.name + BOX.line + rowsHeight(e);
+const leadHeight = (e) => BOX.lead + rowsHeight(e);
 const pile = (sizes) => sizes.reduce((n, h) => n + h, 0) + BOX.between * Math.max(0, sizes.length - 1);
 export const ticketHeight = (i) => BOX.inner * 2 + BOX.ticket + pile(i.cards.map(cardHeight)) + i.idle.length * BOX.idle;
 export const groupHeight = (g) => BOX.pad * 2 + BOX.head + pile(g.items.map((i) => (i.cards ? ticketHeight(i) : cardHeight(i)))) + (g.idle.length ? (g.items.length ? BOX.rule : 0) + g.idle.length * BOX.idle : 0);
@@ -206,12 +208,12 @@ export function layout(b, width) {
     most.columns = columnsOf(most.o.groups, most.count);
   }
   const boxes = [], threads = [];
-  const top = b.boss ? BOX.lead + BOX.rise : 0;
+  const bossH = leadHeight(b.bossEntry), top = b.boss ? bossH + BOX.rise : 0;
   const centers = [];
   let x = 0;
   for (const { o, columns } of plans) {
     const w = widthOf(columns);
-    const y = top + BOX.lead + BOX.rise, mid = y - BOX.rise / 2;
+    const tall = leadHeight(o.entry), y = top + tall + BOX.rise, mid = y - BOX.rise / 2;
     const id = `lead-${o.org}`;
     const tails = [], own = [];
     let cx = x + (w - (columns.reduce((n, c) => n + c.w, 0) + BOX.gap * Math.max(0, columns.length - 1))) / 2;
@@ -229,15 +231,15 @@ export function layout(b, width) {
       cx += c.w + BOX.gap;
     }
     const center = own.length ? (own[0] + own.at(-1)) / 2 : x + w / 2;
-    boxes.push({ id, kind: "lead", org: o.org, entry: o.entry, projects: o.groups.filter((g) => g.name !== "No project").length, x: center - BOX.w / 2, y: top, w: BOX.w, h: BOX.lead });
-    for (const t of tails) threads.push({ from: id, to: t.to, waits: t.waits, points: [[center, top + BOX.lead], [center, mid], ...t.tail] });
-    centers.push({ id, center, waits: o.groups.some((g) => g.waits) });
+    boxes.push({ id, kind: "lead", org: o.org, entry: o.entry, projects: o.groups.filter((g) => g.name !== "No project").length, x: center - BOX.w / 2, y: top, w: BOX.w, h: tall });
+    for (const t of tails) threads.push({ from: id, to: t.to, waits: t.waits, points: [[center, top + tall], [center, mid], ...t.tail] });
+    centers.push({ id, center, waits: o.leadWaits || o.groups.some((g) => g.waits) });
     x += w + BOX.gap * 2;
   }
   if (b.boss) {
     const center = centers.length ? (centers[0].center + centers.at(-1).center) / 2 : BOX.w / 2;
-    boxes.push({ id: "lead-boss", kind: "lead", org: "workspace", entry: b.bossEntry, projects: 0, x: center - BOX.w / 2, y: 0, w: BOX.w, h: BOX.lead });
-    for (const c of centers) threads.push({ from: "lead-boss", to: c.id, waits: c.waits, points: [[center, BOX.lead], [center, BOX.lead + BOX.rise / 2], [c.center, BOX.lead + BOX.rise / 2], [c.center, top]] });
+    boxes.push({ id: "lead-boss", kind: "lead", org: "workspace", entry: b.bossEntry, projects: 0, x: center - BOX.w / 2, y: 0, w: BOX.w, h: bossH });
+    for (const c of centers) threads.push({ from: "lead-boss", to: c.id, waits: c.waits, points: [[center, bossH], [center, bossH + BOX.rise / 2], [c.center, bossH + BOX.rise / 2], [c.center, top]] });
   }
   return { boxes, threads, w: Math.max(0, ...boxes.map((k) => k.x + k.w)), h: Math.max(0, ...boxes.map((k) => k.y + k.h)) };
 }
@@ -273,7 +275,25 @@ export function askOf(items, address) {
   return { id: last.id, question: (card?.question || String(last.text ?? "").split("\n")[0] || last.title || "").trim(), since: last.ts, here: !open.some(guarded), options };
 }
 
-export const answerText = (text, id) => `${text.replace(/\s+/g, " ").trim()} (answer to ask ${id})`;
+export const answerText = (text, id) => `Answer to ask ${id}: ${text.replace(/\s+/g, " ").trim()}`;
+
+const UNREAD = "The open questions could not be checked, so nothing was sent";
+
+export function stopOf(items, address, id, answered) {
+  if (answered[id]) return "You already answered this question";
+  if (!Array.isArray(items)) return UNREAD;
+  const open = askOf(items, address);
+  if (!open) return "This question is no longer open, so nothing was sent";
+  if (open.id !== id) return "The question changed, so nothing was sent. Read it again";
+  return open.here ? null : "Answer this one in its terminal";
+}
+
+export function skillStop(items, address) {
+  if (!Array.isArray(items)) return UNREAD;
+  return askOf(items, address)?.here === false ? "An approval is open: answer it in its terminal first" : null;
+}
+
+export const remember = (answered, id, text) => Object.fromEntries([...Object.entries(answered), [id, text]].slice(-50));
 
 const SIDE = { w: 330, gap: 14, least: 760 };
 

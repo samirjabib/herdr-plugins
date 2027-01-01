@@ -34,10 +34,17 @@ export default class AgentsMap extends View {
     this.size = null;
     this.zoom = null;
     this.picked = null;
-    this.answered = new Map();
+    this.sending = new Map();
+    this.shownAsk = null;
+    this.draftAsk = null;
     this.scroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: "Or write your answer" });
-    this.input.on("submit", (_e, cx) => { const text = this.input.value(); if (text.trim()) cx.spawn((cx) => answer(this, text, cx)); });
+    this.input.on("change", () => { this.draftAsk = this.input.value() ? this.draftAsk ?? this.shownAsk : null; });
+    this.input.on("submit", (_e, cx) => {
+      const text = this.input.value(), id = this.draftAsk ?? this.shownAsk;
+      this.draftAsk = this.shownAsk;
+      if (text.trim() && id) cx.spawn((cx) => answer(this, text, id, cx));
+    });
     if (checking()) return;
     cx.spawn((cx) => this.refresh(cx));
     cx.timer.every(15000, (cx) => cx.spawn((cx) => this.refresh(cx)));
@@ -100,6 +107,7 @@ export default class AgentsMap extends View {
       this.session = null;
       this.sent = null;
       this.input.set_value("");
+      this.draftAsk = null;
       if (address) {
         cx.spawn((cx) => readSession(this, cx));
         cx.timer.after(80, () => this.scroll.scroll_to_item(0));
@@ -235,10 +243,11 @@ export default class AgentsMap extends View {
     const amber = yellowOf(t);
     const waits = b.waits ? `${b.waits} ${b.waits === 1 ? "waits" : "wait"} on you` : null;
     const line = wait ? wait.question : [b.projects > 0 && plural(b.projects, "project"), waits, a && !b.projects && `${STATUS[a.status]} ${since(a.since)}`.trim(), !a && b.org !== "other" && "no lead running"].filter(Boolean).join(" · ");
-    const el = base.justify_center().gap(px(4)).px(px(14)).bg(on ? t.selected : t.surface).border_color(on ? t.accent : wait ? amber : t.border)
+    const el = base.pt(px(13)).gap(px(4)).px(px(14)).bg(on ? t.selected : t.surface).border_color(on ? t.accent : wait ? amber : t.border)
       .child(h_flex().gap(px(9)).items_center().when(Boolean(a), (x) => x.child(this.icon(t, b.entry.role, wait ? amber : dotOf(t, a.status), px(21))))
         .child(div().flex_1().min_w(0).truncate().text_size(px(14)).font_medium().text_color(a ? t.foreground : t.muted).child(a ? a.title : ORG[b.org] ?? b.org)))
-      .child(div().truncate().pl(a ? px(30) : 0).text_size(px(12.5)).text_color(wait ? amber : t.muted).child(line || " "));
+      .child(div().truncate().pl(a ? px(30) : 0).text_size(px(12.5)).text_color(wait ? amber : t.muted).child(line || " "))
+      .when(Boolean(b.entry?.rows.length), (x) => x.child(this.rows(t, b.entry, s)));
     return a ? this.press(el.hover((x) => x.bg(on ? t.selected : t.hover)), a.address) : el;
   }
 

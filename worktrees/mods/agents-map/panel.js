@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { exec, panes, readTextFile, run } from "herdr";
-import { answerText, askOf, changesOf, oddOf, projectOf, worktreeOf } from "./model.js";
+import { exec, panes, readTextFile, run, setShared, shared } from "herdr";
+import { answerText, askOf, changesOf, oddOf, projectOf, remember, skillStop, stopOf, worktreeOf } from "./model.js";
 
 export const ROLE_ICON = { boss: "role-boss", lead: "role-lead", agent: "role-agent", subagent: "role-subagent" };
 
@@ -44,40 +44,38 @@ export async function readSession(view, cx) {
 }
 
 async function send(view, key, text, says, check, cx) {
-  if (view.sending) return;
   const address = view.picked;
-  view.sending = key;
+  if (!address || view.sending.has(address)) return;
+  view.sending.set(address, key);
   view.sent = null;
   cx.notify();
   let out;
   try {
-    const stop = check ? await check(address) : null;
+    const stop = await check(address);
     const r = stop ? { code: 1, stderr: stop } : await exec("/bin/zsh", ["-c", '"$HOME/.local/bin/hc" send "$1" "$2"', "send", address, text]);
     out = r.code === 0 ? { ok: true, text: says } : { ok: false, text: (r.stderr || r.stdout || "It could not be sent").trim().split("\n")[0] };
   } catch (e) { out = { ok: false, text: String(e).split("\n")[0] }; }
-  view.sending = null;
+  view.sending.delete(address);
   if (view.picked === address) view.sent = { ...out, key };
   cx.notify();
   return out.ok;
 }
 
-const runSkill = (view, skill, cx) => send(view, `skill-${skill}`, `/${skill}`, `Sent /${skill}`, null, cx);
+const openAsks = async () => {
+  const r = await exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" asks --json']).catch(() => null);
+  try { return r?.code === 0 ? JSON.parse(r.stdout)?.items : null; } catch { return null; }
+};
 
-export async function answer(view, text, cx) {
-  const ask = askOf(view.asks, view.picked);
-  if (!ask?.here || view.answered.has(ask.id)) return;
+const runSkill = (view, skill, cx) => send(view, `skill-${skill}`, `/${skill}`, `Sent /${skill}`, async (address) => skillStop(await openAsks(), address), cx);
+
+const answers = () => shared("agents-map.answered") ?? {};
+
+export async function answer(view, text, id, cx) {
   const address = view.picked;
-  const still = async (address) => {
-    const r = await exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" asks --json']).catch(() => null);
-    let open = null;
-    if (r?.code === 0) try { open = askOf(JSON.parse(r.stdout).items, address); } catch {}
-    if (r?.code !== 0) return "The question could not be checked, so nothing was sent";
-    if (open?.id !== ask.id) return "This question is no longer open, so nothing was sent";
-    return open.here ? null : "Answer this one in its terminal";
-  };
-  if (await send(view, `ask-${text}`, answerText(text, ask.id), `Sent: ${text.trim()}`, still, cx)) {
-    view.answered.set(ask.id, text.trim());
-    if (view.picked === address) view.input.set_value("");
+  const check = async () => stopOf(view.asks, address, id, answers()) ?? stopOf(await openAsks(), address, id, answers());
+  if (await send(view, `ask-${text}`, answerText(text, id), "Sent", check, cx)) {
+    setShared("agents-map.answered", remember(answers(), id, text.trim()));
+    if (view.picked === address) { view.input.set_value(""); view.draftAsk = null; }
     cx.notify();
   }
 }
@@ -94,12 +92,12 @@ const fact = (t, name, value) => h_flex().gap(10).py(2).items_start().text_size(
   .child(div().flex_1().min_w(0).text_color(t.foreground).child(value));
 
 function question(view, t, amber, wait, ask, since) {
-  const done = ask?.here && view.answered.get(ask.id);
+  const done = ask?.here && answers()[ask.id];
   const failed = view.sent && !view.sent.ok && view.sent.key.startsWith("ask-");
   const option = (o, i) => h_flex().id(`answer-${i}`).px(11).py(8).gap(10).items_center().rounded(8).border(1).border_color(t.border).text_size(13).cursor_pointer()
-    .hover((el) => el.bg(t.hover)).on_click((_e, cx) => { cx.spawn((cx) => answer(view, o.label, cx)); })
+    .hover((el) => el.bg(t.hover)).on_click((_e, cx) => { cx.spawn((cx) => answer(view, o.label, ask.id, cx)); })
     .child(v_flex().flex_1().min_w(0).gap(2).child(div().child(o.label)).when(Boolean(o.effect), (el) => el.child(div().text_size(12).text_color(t.muted).child(o.effect))))
-    .when(o.recommended || view.sending === `ask-${o.label}`, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(view.sending === `ask-${o.label}` ? "Sending…" : "Recommended")));
+    .when(o.recommended || view.sending.get(view.picked) === `ask-${o.label}`, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(view.sending.get(view.picked) === `ask-${o.label}` ? "Sending…" : "Recommended")));
   return v_flex().mt(14).p(12).gap(8).rounded(8).border(1).border_color(amber).text_size(13)
     .child(v_flex().gap(4).child(div().font_medium().text_color(amber).child(["Waits on you", ask && since(ask.since)].filter(Boolean).join(" · "))).child(div().child(ask?.question || wait.question)))
     .when(Boolean(done), (el) => el.child(div().text_color(t.done).child(`Sent: ${done}`)))
@@ -118,6 +116,7 @@ export function renderCard(view, t, { amber, entry, place, wait, color, status, 
   const { agent: a, job } = entry;
   const got = view.session, odd = got?.odd;
   const ask = wait ? askOf(view.asks, a.address) : null;
+  view.shownAsk = ask?.here ? ask.id : null;
   const claude = a.app === "claude-code" || a.app === "claude";
   const skillSent = view.sent?.key.startsWith("skill-") ? view.sent : null;
   const main = !ask?.here;
@@ -151,7 +150,7 @@ export function renderCard(view, t, { amber, entry, place, wait, color, status, 
         .child(h_flex().flex_wrap().gap(6).children(SKILLS.map((k) => div().id(`skill-${k.id}`).px(10).h(26).rounded(6).flex().items_center()
           .bg(t.raised).text_size(12.5).cursor_pointer().hover((x) => x.bg(t.hover)).tooltip(`${k.says}. Types /${k.id} in this session.`)
           .on_click((_e, cx) => { cx.spawn((cx) => runSkill(view, k.id, cx)); })
-          .child(view.sending === `skill-${k.id}` ? "Sending…" : k.id)))))
+          .child(view.sending.get(view.picked) === `skill-${k.id}` ? "Sending…" : k.id)))))
       .when(Boolean(odd?.specs.length), (el) => el.child(heading(t, "Asked for")).children(odd.specs.map((x, i) => h_flex().id(`spec-${i}`).gap(9).py(4).items_start().text_size(12.5)
         .child(div().w(26).flex_none().text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).text_color(t.muted).child(x.text))))))

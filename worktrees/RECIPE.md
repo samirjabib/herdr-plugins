@@ -244,7 +244,7 @@ go to sleep and come back where they were.
     its worktree's feature doc. An idle agent is one line at the end of its project's box.
   - **Same ticket**: two or more agents of one project on the same ticket share a frame with
     the ticket's number and title (`collie-ledger ticket list`).
-  - **Inside a card** go its subagents and its background terminals, with their time.
+  - **Inside a card**, a lead's too, go its subagents and its background terminals, with their time.
     Subagents are sub-agents without a pane in the same folder and Claude's own in-process
     ones: `helpers.py` finds those by the process under the agent's terminal and reads only
     their `meta.json` (title, finished, when it was created), never a transcript; one silent
@@ -256,9 +256,10 @@ go to sleep and come back where they were.
     started it, all its subagents, its ODD steps and what was asked for, and the skills used
     most. Another click only changes the card. Its button goes to the agent's terminal.
   - **Answering from the card**: the open question shows its options and a field. The answer
-    goes to the agent with `hc send`, with the ask's id after it, and only if that ask is
-    still open. Merge, push and review approvals are never sent from here, nor is anything
-    else to a terminal with one of those open: the card points to the terminal (`askOf`).
+    goes to the agent with `hc send`, with the ask's id before it, once, and only if that ask
+    is still the open one. Merge, push and review approvals are never sent from here, nor is
+    any answer or skill to a terminal with one of those open: the card points to the terminal
+    (`askOf`, `stopOf`).
   - **Skills** type `/<skill>` into that session with `hc send`, which waits for an
     unfinished draft and refuses a session stopped on a prompt. Claude sessions only.
   - **Waiting on you** is an open question or a session stopped on a prompt. The bar at the

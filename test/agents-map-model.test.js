@@ -284,8 +284,8 @@ test("merges, pushes and consents are never answered from the card, nor anything
 });
 
 test("the answer names its question, on one line", () => {
-  assert.equal(map.answerText("Letter", "personal:1"), "Letter (answer to ask personal:1)");
-  assert.equal(map.answerText("  Letter,\nplease ", "personal:1"), "Letter, please (answer to ask personal:1)");
+  assert.equal(map.answerText("Letter", "personal:1"), "Answer to ask personal:1: Letter");
+  assert.equal(map.answerText("  /Letter,\nplease ", "personal:1"), "Answer to ask personal:1: /Letter, please");
 });
 
 test("the card sits at the right, or below when the map is narrow", () => {
@@ -316,4 +316,57 @@ test("an idle agent whose subagent still works keeps its card, so the subagent s
   const kid = (status) => draw([lead, at("a", "tidy/worktrees/a", { status: "idle" }), term("b", { parent: "a", cwd, inPane: false, status })]).orgs[0].groups[0];
   assert.deepEqual(kid("working").items.map((i) => [i.agent.address, i.rows.map((r) => r.address)]), [["a", ["b"]]]);
   assert.deepEqual(kid("idle").idle.map((i) => i.agent.address), ["a"]);
+});
+
+test("an answer only goes to the question it was given for", () => {
+  const open = [ask(), ask({ id: "personal:2", ts: 2 })];
+  assert.equal(map.stopOf([ask()], "a", "personal:1", {}), null);
+  assert.match(map.stopOf(open, "a", "personal:1", {}), /question changed/);
+  assert.match(map.stopOf([], "a", "personal:1", {}), /no longer open/);
+  assert.match(map.stopOf([ask()], "a", "personal:1", { "personal:1": "A4" }), /already answered/);
+  assert.match(map.stopOf([ask({ merge: { repo: "x/y" } })], "a", "personal:1", {}), /in its terminal/);
+});
+
+test("answers sent are remembered, the newest fifty", () => {
+  let kept = {};
+  for (let i = 0; i < 60; i += 1) kept = map.remember(kept, `personal:${i}`, "A4");
+  assert.equal(Object.keys(kept).length, 50);
+  assert.equal(kept["personal:59"], "A4");
+  assert.equal(kept["personal:0"], undefined);
+});
+
+test("a lead shows its own subagents and grows to fit them, pushing its projects down", () => {
+  const list = [term("boss", { name: "orch-workspace", cwd: WS }), lead, at("a", "tidy/worktrees/a")];
+  const plain = map.layout(draw(list), 2000), busy = map.layout(draw(list, { helpers: new Map([["lead", [{ title: "Read" }]], ["boss", [{ title: "Plan" }]]]) }), 2000);
+  const box = (d, id) => d.boxes.find((x) => x.id === id);
+  for (const id of ["lead-boss", "lead-personal"]) assert.ok(box(busy, id).h > box(plain, id).h);
+  for (const t of busy.threads) assert.deepEqual(t.points[0][1], box(busy, t.from).y + box(busy, t.from).h);
+  for (const t of busy.threads) assert.equal(t.points.at(-1)[1], box(busy, t.to).y);
+});
+
+test("no agent is lost: not one without a folder, not a second one with a lead's name", () => {
+  const b = draw([lead, term("n", { cwd: undefined, inPane: false }), term("m", { cwd: undefined, inPane: false }), term("l2", { name: "orch-personal", cwd: `${WS}/personal` })]);
+  assert.deepEqual(map.orderOf(b).sort(), ["l2", "lead", "m", "n"]);
+});
+
+test("a skill is not typed in a terminal with an approval open", () => {
+  assert.equal(map.skillStop([], "a"), null);
+  assert.equal(map.skillStop([ask()], "a"), null);
+  assert.match(map.skillStop([ask({ merge: { repo: "x/y" } })], "a"), /in its terminal/);
+  assert.match(map.skillStop([ask({ choices: ["granted", "declined"] })], "a"), /in its terminal/);
+  assert.equal(map.skillStop([ask({ merge: { repo: "x/y" } })], "b"), null);
+});
+
+test("when the open questions cannot be read, nothing is sent and the reason is told", () => {
+  for (const items of [undefined, null, {}]) {
+    assert.match(map.stopOf(items, "a", "personal:1", {}), /could not be checked/);
+    assert.match(map.skillStop(items, "a"), /could not be checked/);
+  }
+});
+
+test("a lead that waits on you lights the line from the Boss", () => {
+  const boss = term("boss", { name: "orch-workspace", cwd: WS });
+  const lit = (waiting) => map.layout(draw([boss, lead, at("a", "tidy/worktrees/a")], { waiting: new Map(waiting) }), 2000).threads.filter((x) => x.waits).map((x) => x.to);
+  assert.deepEqual(lit([]), []);
+  assert.deepEqual(lit([["lead", { question: "Go?" }]]), ["lead-personal"]);
 });
