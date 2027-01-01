@@ -233,30 +233,38 @@ go to sleep and come back where they were.
   space freed.
 - **Buttons.** The switcher has "+ New worktree" and "Clean up…"; the create,
   remove and clean up dialogs have Cancel and their action. The keys still work.
-- **Agents map** (`agents-map`, local-478): the same agents as an org chart, in a tab.
-  Open it with the map icon in the Agents heading or `Agents map` in the palette. The
-  org's lead on top, its agents under it, and under each the ones it started (terminal
-  parent, else `mw.requester`, else the org's lead). It follows the picked space's org.
-  - **A card** says the project and the ticket (`collie-ledger ticket work`), what the
-    agent does, the open step of its worktree's feature doc, and its PR number (a click
-    opens it). A card that waits on you shows the question (`ws asks`) and its thread
-    lights up.
-  - **Helpers** are small cards under the agent that launched them: sub-agents without a
-    pane in the same folder, and Claude's own in-process sub-agents. `helpers.py` finds
-    those by the process under the agent's terminal and reads only their `meta.json`
-    (title, finished), never a transcript; one silent for 30 minutes is taken as over.
-    Past four, the rest is a count. A click opens the agent that launched it.
-  - **Threads** draw themselves from the lead down, and a new agent's when it shows up.
-  - **A click** on a card shows its real terminal in a pane beside the map; the next click
-    reuses the pane. Closing that pane leaves the agent running.
-  - **Waiting on you** is yellow: an open question (`ws asks`) or a session stopped on a
-    prompt. The bar at the bottom left steps through the agents (`‹ ›`), and its yellow
-    button opens the next one that waits.
-  - **`⋯` on a card** opens its session panel (`panel.js`): what it does now, uncommitted
-    changes, last commit, its question, the ODD (tasks with their state, then what was
-    asked for) and the skills used most. A click on a skill types `/<skill>` into that
-    session with `hc send`, which waits for an unfinished draft and refuses a session
-    stopped on a prompt. The list is `SKILLS` in `panel.js`; Claude sessions only.
+- **Agents map** (`agents-map`, local-478, local-481): the running agents as an org chart, in
+  a tab. Open it with the map icon in the Agents heading or `Agents map` in the palette. The
+  Boss on top, each org's lead under it, and under each lead one box per project. It follows
+  the picked space's org. No terminal opens beside it.
+  - **Icons** say the role: Boss (crown), lead (captain's cap), agent, subagent
+    (`role-*.svg`). Their color says the state: blue works, yellow waits on you, gray idles.
+  - **A card** is an agent that works or waits on you: its worktree, ticket and PR number
+    (`collie-ledger ticket work`), its name, and its question (`ws asks`) or the open step of
+    its worktree's feature doc. An idle agent is one line at the end of its project's box.
+  - **Same ticket**: two or more agents of one project on the same ticket share a frame with
+    the ticket's number and title (`collie-ledger ticket list`).
+  - **Inside a card**, a lead's too, go its subagents and its background terminals, with their time.
+    Subagents are sub-agents without a pane in the same folder and Claude's own in-process
+    ones: `helpers.py` finds those by the process under the agent's terminal and reads only
+    their `meta.json` (title, finished, when it was created), never a transcript; one silent
+    for 30 minutes is taken as over. Past three subagents or two terminals, the rest is a count.
+  - **Names** never say a shell: the session's title, else the terminal's name, else its
+    worktree, else its program (`nameOf`).
+  - **A click** shows the agent's card inside the map, at the right, or below when the map is
+    under 760 wide (`panel.js`): what it does now, uncommitted changes, last commit, who
+    started it, all its subagents, its ODD steps and what was asked for, and the skills used
+    most. Another click only changes the card. Its button goes to the agent's terminal.
+  - **Answering from the card**: the open question shows its options and a field. The answer
+    goes to the agent with `hc send`, with the ask's id before it, once, and only if that ask
+    is still the open one. Merge, push and review approvals are never sent from here, nor is
+    any answer or skill to a terminal with one of those open: the card points to the terminal
+    (`askOf`, `stopOf`).
+  - **Skills** type `/<skill>` into that session with `hc send`, which waits for an
+    unfinished draft and refuses a session stopped on a prompt. Claude sessions only.
+  - **Waiting on you** is an open question or a session stopped on a prompt. The bar at the
+    bottom left steps through the agents (`‹ ›`); its yellow button shows the next one that
+    waits, and the threads that lead to it are yellow.
   - Data is read every 15 s. The rules shared with `agents-tree` are copies (a mod can't
     import another), held equal by `test/agents-map-model.test.js`.
 - **The layout** (`collie-sheeps`, "Collie Sheeps": Collie's sibling): Herdr 0.1.19's look

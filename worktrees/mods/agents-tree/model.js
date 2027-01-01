@@ -387,12 +387,9 @@ export function bgLabel(term) {
   return term.name || shortCmd((term.argv ?? []).join(" ")) || term.address;
 }
 
-export const isMapSide = (term) => /\/agents-map\/beside\.py$/.test(term?.argv?.[1] ?? "");
-
 // A finished background terminal stays in the tree 15 minutes after it ended, unless it was
 // dismissed (`dismissed`: addresses); a live one always.
 export function bgVisible(term, now, dismissed = null) {
-  if (isMapSide(term)) return false;
   if (term.state === "live") return true;
   if (dismissed?.has(term.address)) return false;
   return term.finished_ms != null && now - term.finished_ms <= 15 * 60000;

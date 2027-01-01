@@ -41,24 +41,6 @@ test("a parent loop ends at the lead", () => {
   }
 });
 
-test("an org picked shows only its agents, under a seat when it has no lead", () => {
-  const list = [term("boss", { name: "orch-workspace", cwd: WS }), term("a"), term("s", { cwd: `${WS}/cs/site/main` })];
-  const f = map.forest(list, list, "personal");
-  assert.equal(f.length, 1);
-  assert.equal(f[0].seat, "personal");
-  assert.deepEqual(f[0].kids.map((k) => k.agent.address), ["a"]);
-  assert.ok(!JSON.stringify(f).includes('"s"'));
-});
-
-test("All hangs every org's lead from the Boss", () => {
-  const list = [term("boss", { name: "orch-workspace", cwd: WS }), lead, term("a", { parent: "lead" })];
-  const f = map.forest(list, list, "all");
-  assert.equal(f.length, 1);
-  assert.equal(f[0].agent.address, "boss");
-  assert.equal(f[0].kids[0].agent.address, "lead");
-  assert.equal(f[0].kids[0].kids[0].agent.address, "a");
-});
-
 const work = [
   { id: "local-1", state: "done", project: "tidy", prs: [], worktrees: [{ project: "tidy", worktree: "a", last_at: 9 }] },
   { id: "local-2", state: "doing", project: "tidy", prs: ["https://github.com/x/tidy/pull/30", "https://github.com/x/tidy/pull/31"], worktrees: [{ project: "tidy", worktree: "a", last_at: 5 }] },
@@ -85,37 +67,6 @@ test("the step comes from the feature doc's tasks", () => {
   assert.equal(map.stepOf(null), null);
 });
 
-const node = (id, ...kids) => ({ id, kids });
-const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
-test("the lead sits centered over its agents and no card covers another", () => {
-  const c = map.chart([node("l", node("a", node("a1"), node("a2")), node("b"), node("c"))], { width: 4000 });
-  const at = Object.fromEntries(c.cards.map((x) => [x.id, x]));
-  assert.ok(at.l.y < at.a.y && at.a.y < at.a1.y);
-  assert.equal(at.a.x + at.a.w / 2, (at.a1.x + at.a2.x + at.a2.w) / 2);
-  for (const x of c.cards) for (const y of c.cards) if (x !== y) assert.ok(!overlap(x, y), `${x.id} over ${y.id}`);
-  assert.equal(c.threads.length, 5);
-});
-
-test("too many agents for the width stack in columns", () => {
-  const many = [node("l", ...Array.from({ length: 12 }, (_, i) => node(`n${i}`)))];
-  const wide = map.chart(many, { width: 9000 }), tight = map.chart(many, { width: 1300 });
-  assert.ok(tight.w < wide.w && tight.h > wide.h);
-  for (const x of tight.cards) for (const y of tight.cards) if (x !== y) assert.ok(!overlap(x, y), `${x.id} over ${y.id}`);
-});
-
-test("every thread runs from its parent's edge to its agent's edge", () => {
-  for (const width of [9000, 1300]) {
-    const c = map.chart([node("l", ...Array.from({ length: 12 }, (_, i) => node(`n${i}`)))], { width });
-    const at = new Map(c.cards.map((x) => [x.id, x]));
-    for (const t of c.threads) {
-      const p = at.get(t.from), k = at.get(t.to), a = t.points[0], z = t.points.at(-1);
-      assert.deepEqual(a, [p.x + p.w / 2, p.y + p.h]);
-      assert.ok((z[1] === k.y && z[0] === k.x + k.w / 2) || (z[0] === k.x && z[1] > k.y && z[1] < k.y + k.h));
-      for (let i = 1; i < t.points.length; i += 1) assert.ok(t.points[i][0] === t.points[i - 1][0] || t.points[i][1] === t.points[i - 1][1]);
-    }
-  }
-});
 
 test("a thread draws itself piece by piece, each one starting when the last ends", () => {
   const s = map.strokes([[100, 0], [100, 30], [20, 30], [20, 60]]);
@@ -136,74 +87,6 @@ test("a see-through line color becomes the solid color it looks like, so crossin
   assert.equal(map.solid("#ffffff80", "#000000"), "#808080");
   assert.equal(map.solid("#ffffff", "#000000"), "#ffffff");
   assert.equal(map.solid("#fff", "#000000"), "#fff");
-});
-
-test("a lead's card is short and its threads start at its own edge", () => {
-  const list = [lead, term("a", { parent: "lead" })];
-  const c = map.chart(map.forest(list, list, "personal"), { width: 4000 });
-  const [l, a] = ["lead", "a"].map((id) => c.cards.find((x) => x.id === id));
-  assert.ok(l.h < a.h);
-  assert.equal(c.threads[0].points[0][1], l.y + l.h);
-  assert.equal(a.y, l.h + map.CARD.rise);
-});
-
-test("five agents stay in one row while the text is still readable", () => {
-  const five = [node("l", ...["a", "b", "c", "d", "e"].map((id) => node(id)))];
-  assert.equal(new Set(map.chart(five, { width: 1000 }).cards.filter((x) => x.id !== "l").map((x) => x.y)).size, 1);
-});
-
-test("running helpers hang small from the agent that launched them, and past four they are a count", () => {
-  const list = [lead, term("a", { parent: "lead" }), term("b", { parent: "a", cwd: term("a").cwd, inPane: false })];
-  const helpers = new Map([["a", [{ title: "Find drafts" }, { title: "Check links" }]]]);
-  const a = map.forest(list, list, "personal", helpers)[0].kids[0];
-  assert.deepEqual(a.kids.map((k) => k.helper), [{ title: "b", address: "b", status: "working" }, { title: "Find drafts", address: "a", status: "working" }, { title: "Check links", address: "a", status: "working" }]);
-  const many = map.forest(list.slice(0, 2), list, "personal", new Map([["a", Array.from({ length: 7 }, (_, i) => ({ title: `h${i}` }))]]))[0].kids[0];
-  assert.deepEqual(many.kids.map((k) => k.helper.title), ["h0", "h1", "h2", "4 more helpers"]);
-});
-
-test("a sub-agent that asks something, or has its own pane, keeps a full card", () => {
-  const cwd = term("a").cwd;
-  const list = [lead, term("a", { parent: "lead" }), term("b", { parent: "a", cwd, inPane: true }), term("c", { parent: "a", cwd, inPane: false, status: "blocked" })];
-  assert.ok(map.forest(list, list, "personal", new Map())[0].kids[0].kids.every((k) => k.agent && !k.helper));
-});
-
-test("helpers stack in one column of small cards that nothing covers", () => {
-  const list = [lead, term("a", { parent: "lead" }), term("b", { parent: "a" }), term("c", { parent: "lead" })];
-  const roots = map.forest(list, list, "personal", new Map([["a", [{ title: "x" }, { title: "y" }]]]));
-  for (const width of [4000, 700]) {
-    const c = map.chart(roots, { width });
-    const small = c.cards.filter((x) => x.id.startsWith("help-"));
-    assert.equal(small.length, 2);
-    assert.ok(small.every((x) => x.h === map.CARD.mini && x.x === small[0].x));
-    for (const x of c.cards) for (const y of c.cards) if (x !== y) assert.ok(!overlap(x, y), `${x.id} over ${y.id}`);
-    for (const s of small) assert.deepEqual(c.threads.find((t) => t.to === s.id).points.at(-1), [s.x, s.y + s.h / 2]);
-  }
-});
-
-test("helpers alone don't widen the chart: they tuck under their agent, in a stacked column too", () => {
-  const ids = Array.from({ length: 8 }, (_, i) => `n${i}`);
-  const list = [lead, ...ids.map((id) => term(id, { parent: "lead" }))];
-  const with2 = new Map(ids.map((id) => [id, [{ title: "x" }, { title: "y" }]]));
-  for (const width of [4000, 800]) {
-    const bare = map.chart(map.forest(list, list, "personal"), { width }), c = map.chart(map.forest(list, list, "personal", with2), { width });
-    assert.equal(c.w, bare.w);
-    for (const x of c.cards) for (const y of c.cards) if (x !== y) assert.ok(!overlap(x, y), `${x.id} over ${y.id}`);
-    assert.equal(c.threads.length, 24);
-  }
-});
-
-test("a sub-agent that launched helpers of its own keeps a full card, so they stay on the map", () => {
-  const list = [lead, term("a", { parent: "lead" }), term("b", { parent: "a", cwd: term("a").cwd, inPane: false })];
-  const b = map.forest(list, list, "personal", new Map([["b", [{ title: "Find drafts" }]]]))[0].kids[0].kids[0];
-  assert.equal(b.agent.address, "b");
-  assert.deepEqual(b.kids.map((k) => k.helper.title), ["Find drafts"]);
-});
-
-test("a lead that waits on you gets the full height, so its question fits", () => {
-  const list = [lead, term("a", { parent: "lead" })];
-  const h = (waiting) => map.chart(map.forest(list, list, "personal", new Map(), waiting), { width: 4000 }).cards.find((c) => c.id === "lead").h;
-  assert.equal(h(new Map([["lead", { question: "Ship it?" }]])), map.CARD.h);
-  assert.equal(h(new Map()), map.CARD.lead);
 });
 
 test("an agent stopped on a prompt waits on you like one with an open question", () => {
@@ -260,24 +143,230 @@ test("an ask whose text says nothing points to its terminal", () => {
   assert.equal(said({ card: { question: "A4 or Letter" } }), "A4 or Letter");
 });
 
-test("only the panes the map opened beside itself count as its side", () => {
-  const panes = [
-    { pane: "map", mod: "agents-map", tab: "m", terminal: null },
-    { pane: "new", tab: "m", terminal: "t1" }, { pane: "old", tab: "m", terminal: "t2" }, { pane: "his", tab: "m", terminal: "t3" },
-    { pane: "back", tab: "m", terminal: "t4" }, { pane: "far", tab: "x", terminal: "t5" },
-  ];
-  const beside = map.besideArgv("/home/mods/agents-map", "t9");
-  const terminals = [{ address: "t1", argv: beside }, { address: "t2", argv: ["/bin/cat"] }, { address: "t3", argv: ["/bin/zsh"] }, { address: "t4", argv: ["/bin/zsh"] }, { address: "t5", argv: beside }];
-  assert.deepEqual(map.sidesOf(panes, terminals, "m", "back"), ["new", "old", "back"]);
-  assert.deepEqual(map.sidesOf(panes, terminals, "m", null), ["new", "old"]);
-  assert.deepEqual(map.sidesOf(panes, terminals, "m", "map"), ["new", "old"]);
+const at = (address, place, over = {}) => term(address, { cwd: `${WS}/personal/${place}`, parent: "lead", ...over });
+const draw = (list, over = {}) => map.board(list, over.terminals ?? list, over);
+
+test("each project is a box with its worktrees' agents, under the org's lead", () => {
+  const b = draw([term("boss", { name: "orch-workspace", cwd: WS }), lead, at("a", "tidy/worktrees/a"), at("b", "notes/worktrees/b"), at("c", "tidy/main")]);
+  assert.equal(b.boss.address, "boss");
+  assert.deepEqual(b.orgs.map((o) => [o.org, o.lead.address, o.groups.map((g) => g.name)]), [["personal", "lead", ["tidy", "notes"]]]);
+  const [tidy] = b.orgs[0].groups;
+  assert.deepEqual(tidy.items.map((i) => [i.agent.address, i.place, i.worktree]), [["a", "a", true], ["c", "main", false]]);
+  assert.equal(tidy.worktrees, 1);
 });
 
-test("a side pane counts as an agent's only while it runs that agent's viewer", () => {
-  const argv = map.besideArgv("/home/mods/agents-map", "t9");
-  const panes = [{ pane: "side", terminal: "t1" }, { pane: "map", terminal: null }];
-  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "side", "t9"), true);
-  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "side", "t8"), false);
-  assert.equal(map.showsBeside(panes, [{ address: "t1", argv: ["/bin/zsh"] }], "side", "t9"), false);
-  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "gone", "t9"), false);
+test("an org picked shows only its agents, and an org without a lead says so", () => {
+  const list = [term("boss", { name: "orch-workspace", cwd: WS }), term("a"), term("s", { cwd: `${WS}/cs/site/main` })];
+  const b = draw(list, { org: "personal" });
+  assert.equal(b.boss, null);
+  assert.deepEqual(b.orgs.map((o) => [o.org, o.lead]), [["personal", null]]);
+  assert.ok(!JSON.stringify(b).includes('"s"'));
+});
+
+test("agents outside a project keep a box of their own in their org", () => {
+  const b = draw([lead, term("a", { cwd: `${WS}/personal` }), term("x", { cwd: "/tmp" })]);
+  assert.deepEqual(b.orgs.map((o) => [o.org, o.groups.map((g) => g.name)]), [["personal", ["No project"]], ["other", ["No project"]]]);
+});
+
+test("who waits or works is a card, who does nothing is a line", () => {
+  const list = [lead, at("w", "tidy/worktrees/w"), at("i", "tidy/worktrees/i", { status: "idle" }), at("d", "tidy/main", { status: "done" }), at("q", "tidy/worktrees/q", { status: "idle" }), at("h", "tidy/worktrees/h", { status: "idle" })];
+  const [g] = draw(list, { waiting: new Map([["q", { question: "A4?" }]]), helpers: new Map([["h", [{ title: "Read" }]]]) }).orgs[0].groups;
+  assert.deepEqual(g.items.map((i) => i.agent.address), ["w", "q", "h"]);
+  assert.deepEqual(g.idle.map((i) => i.agent.address), ["i", "d"]);
+});
+
+const shared = [{ id: "local-9", state: "doing", prs: [], worktrees: ["a", "b", "c"].map((worktree) => ({ project: "tidy", worktree, last_at: 1 })) }, { id: "local-8", state: "doing", prs: [], worktrees: [{ project: "tidy", worktree: "d", last_at: 1 }] }];
+
+test("agents of one ticket go together inside their project, a lone one stays a plain card", () => {
+  const list = [lead, at("a", "tidy/worktrees/a"), at("d", "tidy/worktrees/d"), at("b", "tidy/worktrees/b"), at("c", "tidy/worktrees/c", { status: "idle" })];
+  const [g] = draw(list, { work: { personal: shared } }).orgs[0].groups;
+  assert.deepEqual(g.items.map((i) => i.ticket ?? i.agent.address), ["local-9", "d"]);
+  assert.deepEqual(g.items[0].cards.map((c) => c.agent.address), ["a", "b"]);
+  assert.deepEqual(g.items[0].idle.map((c) => c.agent.address), ["c"]);
+  assert.equal(g.items[1].job.ticket, "local-8");
+  assert.deepEqual(g.idle, []);
+});
+
+test("a worker's subagents and background terminals are lines inside its card", () => {
+  const cwd = `${WS}/personal/tidy/worktrees/a`;
+  const list = [lead, at("a", "tidy/worktrees/a"), term("b", { parent: "a", cwd, inPane: false, title: "Side job" })];
+  const terminals = [...list.map((x) => ({ ...x, state: "live" })), { address: "t", parent: "a", state: "live", name: "suite", created_ms: 5 }, { address: "z", parent: "a", state: "exited", name: "old" }];
+  const [g] = draw(list, { terminals, helpers: new Map([["a", [{ title: "Find drafts", since: 7 }]]]) }).orgs[0].groups;
+  assert.equal(g.items.length, 1);
+  assert.deepEqual(g.items[0].subs, [{ title: "Side job", address: "b", status: "working", since: null }, { title: "Find drafts", address: "a", status: "working", since: 7 }]);
+  assert.deepEqual(g.items[0].jobs, [{ title: "suite", address: "t", since: 5 }]);
+  assert.deepEqual(g.items[0].rows.map((r) => [r.kind, r.title]), [["sub", "Side job"], ["sub", "Find drafts"], ["job", "suite"]]);
+});
+
+test("a sub-agent that asks, has a pane or has its own subagents keeps its card", () => {
+  const cwd = `${WS}/personal/tidy/worktrees/a`;
+  const kid = (address, over) => term(address, { parent: "a", cwd, inPane: false, ...over });
+  const list = [lead, at("a", "tidy/worktrees/a"), kid("b", { status: "blocked" }), kid("c", { inPane: true }), kid("d"), kid("e")];
+  const [g] = draw(list, { helpers: new Map([["d", [{ title: "x" }]]]) }).orgs[0].groups;
+  assert.deepEqual(g.items.map((i) => i.agent.address), ["a", "b", "c", "d"]);
+  assert.deepEqual(g.items[0].subs.map((s) => s.address), ["e"]);
+});
+
+test("many subagents become two and a count, and none is lost", () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ title: `h${i}` }));
+  const [g] = draw([lead, at("a", "tidy/worktrees/a")], { helpers: new Map([["a", many]]) }).orgs[0].groups;
+  assert.deepEqual(g.items[0].rows.map((r) => r.title), ["h0", "h1", "4 more subagents"]);
+  assert.equal(g.items[0].subs.length, 6);
+});
+
+const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const crowd = Array.from({ length: 7 }, (_, p) => Array.from({ length: p + 1 }, (_, i) => at(`p${p}n${i}`, `p${p}/worktrees/w${i}`, { status: i % 2 ? "idle" : "working" }))).flat();
+
+test("no box covers another, all start inside the map, and threads touch both ends", () => {
+  const b = draw([term("boss", { name: "orch-workspace", cwd: WS }), lead, ...crowd, term("s", { cwd: `${WS}/cs/site/main` })]);
+  for (const width of [4000, 1300, 700, 300]) {
+    const c = map.layout(b, width);
+    for (const x of c.boxes) {
+      assert.ok(x.x >= 0 && x.y >= 0 && x.x + x.w <= c.w && x.y + x.h <= c.h, x.id);
+      for (const y of c.boxes) if (x !== y) assert.ok(!overlap(x, y), `${x.id} over ${y.id}`);
+    }
+    const of = new Map(c.boxes.map((x) => [x.id, x]));
+    assert.equal(c.threads.length, c.boxes.length - 1);
+    for (const t of c.threads) {
+      const p = of.get(t.from), k = of.get(t.to), a = t.points[0], z = t.points.at(-1);
+      assert.deepEqual(a, [p.x + p.w / 2, p.y + p.h]);
+      assert.ok((z[1] === k.y && z[0] === k.x + k.w / 2) || (z[0] === k.x && z[1] > k.y && z[1] < k.y + k.h));
+      for (let i = 1; i < t.points.length; i += 1) assert.ok(t.points[i][0] === t.points[i - 1][0] || t.points[i][1] === t.points[i - 1][1]);
+    }
+  }
+});
+
+test("less width stacks the projects instead of shrinking them out of sight", () => {
+  const b = draw([lead, ...crowd]);
+  const wide = map.layout(b, 4000), tight = map.layout(b, 500);
+  assert.ok(tight.w < wide.w && tight.h > wide.h);
+});
+
+test("the arrows walk every agent once, in the order the map shows them", () => {
+  const list = [term("boss", { name: "orch-workspace", cwd: WS }), at("i", "tidy/main", { status: "idle" }), at("w", "tidy/worktrees/w"), lead, at("n", "notes/main")];
+  assert.deepEqual(map.orderOf(draw(list)), ["boss", "lead", "w", "i", "n"]);
+});
+
+test("an agent's name says what it is, never a shell", () => {
+  const cwd = `${WS}/personal/tidy/worktrees/export-pdf`;
+  assert.equal(map.nameOf({ title: "Export to PDF", name: "x", cwd }), "Export to PDF");
+  assert.equal(map.nameOf({ title: "zsh", name: null, cwd, program: "zsh" }), "Export pdf");
+  assert.equal(map.nameOf({ title: "zsh", name: "side-job", cwd }), "Side job");
+  assert.equal(map.nameOf({ title: "~/mac-workspace", name: "-zsh", cwd: `${WS}/personal/tidy/main`, program: "Claude Code" }), "Claude Code");
+  assert.equal(map.nameOf({ title: "zsh", name: null, cwd: "/tmp", program: "zsh" }), "Agent");
+  assert.equal(map.nameOf({ title: "Anything", name: "orch-workspace", cwd: WS }), "Boss");
+  assert.equal(map.nameOf({ title: "Anything", name: "orch-personal", cwd: WS }), "Personal lead");
+  assert.equal(map.nameOf({ title: "zsh", name: "orch-personal-tidy", cwd }), "Project lead");
+});
+
+test("each role has its icon", () => {
+  assert.deepEqual(["orch-workspace", "orch-cs", "orch-ag-shop", "export-pdf", null].map((name) => map.roleOf({ name })), ["boss", "lead", "lead", "agent", "agent"]);
+});
+
+const ask = (over = {}) => ({ id: "personal:1", type: "needs-ok", terminal: "a", ts: 1, text: "A4 or Letter?\nRecommend: A4", choices: ["a4", "letter"],
+  card: { question: "A4 or Letter?", recommendation: "A4", options: [{ label: "A4", answer: "a4", effect: "Fits Europe" }, { label: "Letter", answer: "letter" }] }, ...over });
+
+test("a question is answered from the card with its options, the recommended one marked", () => {
+  assert.deepEqual(map.askOf([ask()], "a"), { id: "personal:1", question: "A4 or Letter?", since: 1, here: true, options: [
+    { label: "A4", effect: "Fits Europe", recommended: true }, { label: "Letter", effect: null, recommended: false }] });
+  assert.equal(map.askOf([ask()], "b"), null);
+  assert.equal(map.askOf([ask({ type: "ready" })], "a"), null);
+  assert.deepEqual(map.askOf([ask({ card: null, choices: [] })], "a").options, []);
+  assert.equal(map.askOf([ask(), ask({ id: "personal:2", ts: 2 })], "a").id, "personal:2");
+});
+
+test("merges, pushes and consents are never answered from the card, nor anything else in that terminal", () => {
+  for (const guarded of [{ merge: { repo: "x/y" } }, { handoff: { id: 1 } }, { choices: ["granted", "declined"] }]) {
+    assert.equal(map.askOf([ask(guarded)], "a").here, false);
+    assert.equal(map.askOf([ask({ id: "personal:0", ts: 0, ...guarded }), ask()], "a").here, false);
+    assert.equal(map.askOf([ask({ terminal: "z", ...guarded }), ask()], "a").here, true);
+  }
+});
+
+test("the answer names its question, on one line", () => {
+  assert.equal(map.answerText("Letter", "personal:1"), "Answer to ask personal:1: Letter");
+  assert.equal(map.answerText("  /Letter,\nplease ", "personal:1"), "Answer to ask personal:1: /Letter, please");
+});
+
+test("the card sits at the right, or below when the map is narrow", () => {
+  assert.deepEqual(map.cardPlace({ width: 1000, height: 800 }), { side: "right", size: 330, room: { width: 642, height: 800 } });
+  const low = map.cardPlace({ width: 560, height: 800 });
+  assert.equal(low.side, "bottom");
+  assert.equal(low.room.width, 560);
+  assert.ok(low.size >= 300 && low.room.height + low.size < 800);
+});
+
+test("the map knows where each agent is, so it can scroll to the picked one", () => {
+  const cwd = `${WS}/personal/tidy/worktrees/a`;
+  const list = [lead, at("a", "tidy/worktrees/a"), at("d", "tidy/worktrees/d"), at("b", "tidy/worktrees/b"), at("c", "tidy/worktrees/c", { status: "idle" }), at("i", "tidy/main", { status: "idle" }), term("k", { parent: "a", cwd, inPane: false })];
+  const drawing = map.layout(draw(list, { work: { personal: shared } }), 2000);
+  const box = drawing.boxes.find((x) => x.kind === "group");
+  const spots = ["a", "b", "c", "d", "i"].map((id) => map.spotOf(drawing, id));
+  for (const [n, spot] of spots.entries()) {
+    assert.ok(spot.y > box.y && spot.y + spot.h < box.y + box.h);
+    if (n) assert.ok(spot.y >= spots[n - 1].y + spots[n - 1].h);
+  }
+  assert.deepEqual(map.spotOf(drawing, "k"), spots[0]);
+  assert.equal(map.spotOf(drawing, "lead").y, 0);
+  assert.equal(map.spotOf(drawing, "gone"), null);
+});
+
+test("an idle agent whose subagent still works keeps its card, so the subagent shows", () => {
+  const cwd = `${WS}/personal/tidy/worktrees/a`;
+  const kid = (status) => draw([lead, at("a", "tidy/worktrees/a", { status: "idle" }), term("b", { parent: "a", cwd, inPane: false, status })]).orgs[0].groups[0];
+  assert.deepEqual(kid("working").items.map((i) => [i.agent.address, i.rows.map((r) => r.address)]), [["a", ["b"]]]);
+  assert.deepEqual(kid("idle").idle.map((i) => i.agent.address), ["a"]);
+});
+
+test("an answer only goes to the question it was given for", () => {
+  const open = [ask(), ask({ id: "personal:2", ts: 2 })];
+  assert.equal(map.stopOf([ask()], "a", "personal:1", {}), null);
+  assert.match(map.stopOf(open, "a", "personal:1", {}), /question changed/);
+  assert.match(map.stopOf([], "a", "personal:1", {}), /no longer open/);
+  assert.match(map.stopOf([ask()], "a", "personal:1", { "personal:1": "A4" }), /already answered/);
+  assert.match(map.stopOf([ask({ merge: { repo: "x/y" } })], "a", "personal:1", {}), /in its terminal/);
+});
+
+test("answers sent are remembered, the newest fifty", () => {
+  let kept = {};
+  for (let i = 0; i < 60; i += 1) kept = map.remember(kept, `personal:${i}`, "A4");
+  assert.equal(Object.keys(kept).length, 50);
+  assert.equal(kept["personal:59"], "A4");
+  assert.equal(kept["personal:0"], undefined);
+});
+
+test("a lead shows its own subagents and grows to fit them, pushing its projects down", () => {
+  const list = [term("boss", { name: "orch-workspace", cwd: WS }), lead, at("a", "tidy/worktrees/a")];
+  const plain = map.layout(draw(list), 2000), busy = map.layout(draw(list, { helpers: new Map([["lead", [{ title: "Read" }]], ["boss", [{ title: "Plan" }]]]) }), 2000);
+  const box = (d, id) => d.boxes.find((x) => x.id === id);
+  for (const id of ["lead-boss", "lead-personal"]) assert.ok(box(busy, id).h > box(plain, id).h);
+  for (const t of busy.threads) assert.deepEqual(t.points[0][1], box(busy, t.from).y + box(busy, t.from).h);
+  for (const t of busy.threads) assert.equal(t.points.at(-1)[1], box(busy, t.to).y);
+});
+
+test("no agent is lost: not one without a folder, not a second one with a lead's name", () => {
+  const b = draw([lead, term("n", { cwd: undefined, inPane: false }), term("m", { cwd: undefined, inPane: false }), term("l2", { name: "orch-personal", cwd: `${WS}/personal` })]);
+  assert.deepEqual(map.orderOf(b).sort(), ["l2", "lead", "m", "n"]);
+});
+
+test("a skill is not typed in a terminal with an approval open", () => {
+  assert.equal(map.skillStop([], "a"), null);
+  assert.equal(map.skillStop([ask()], "a"), null);
+  assert.match(map.skillStop([ask({ merge: { repo: "x/y" } })], "a"), /in its terminal/);
+  assert.match(map.skillStop([ask({ choices: ["granted", "declined"] })], "a"), /in its terminal/);
+  assert.equal(map.skillStop([ask({ merge: { repo: "x/y" } })], "b"), null);
+});
+
+test("when the open questions cannot be read, nothing is sent and the reason is told", () => {
+  for (const items of [undefined, null, {}]) {
+    assert.match(map.stopOf(items, "a", "personal:1", {}), /could not be checked/);
+    assert.match(map.skillStop(items, "a"), /could not be checked/);
+  }
+});
+
+test("a lead that waits on you lights the line from the Boss", () => {
+  const boss = term("boss", { name: "orch-workspace", cwd: WS });
+  const lit = (waiting) => map.layout(draw([boss, lead, at("a", "tidy/worktrees/a")], { waiting: new Map(waiting) }), 2000).threads.filter((x) => x.waits).map((x) => x.to);
+  assert.deepEqual(lit([]), []);
+  assert.deepEqual(lit([["lead", { question: "Go?" }]]), ["lead-personal"]);
 });

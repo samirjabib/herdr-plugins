@@ -71,8 +71,6 @@ const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").repla
 
 function openMap() {
   const open = panes().find((p) => p.mod === "agents-map");
-  const side = shared("agents-map.side")?.pane;
-  if (side && panes().some((p) => p.pane === side)) run("pane.close", { pane: side });
   if (open) run("tab.select", { id: open.tab });
   else run("tab.new", { mod: "agents-map", name: "Map" });
 }
