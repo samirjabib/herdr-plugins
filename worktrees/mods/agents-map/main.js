@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, run, theme, shared, setShared, settings, appHome, exec, readTextFile, openOverlay, props, checking } from "herdr";
-import { CARD, chart, fit, forest, needsOf, orchOf, orgOfDir, projectOf, solid, stepOf, stepTo, strokes, waitingOf, workOf, worktreeOf } from "./model.js";
+import { CARD, besideArgv, chart, fit, forest, needsOf, orchOf, orgOfDir, projectOf, sidesOf, solid, stepOf, stepTo, strokes, waitingOf, workOf, worktreeOf } from "./model.js";
 import { readSession, renderPanel } from "./panel.js";
 
 const LEAD = { workspace: "Boss", cs: "CS lead", ag: "AG lead", personal: "Personal lead" };
@@ -29,7 +29,6 @@ export default class AgentsMap extends View {
     this.joined = new Set();
     this.size = null;
     this.zoom = null;
-    this.side = null;
     this.picked = null;
     this.asked = shared("agents-map.open")?.at ?? 0;
     if (checking()) return;
@@ -38,6 +37,7 @@ export default class AgentsMap extends View {
       cx.timer.every(5000, (cx) => cx.spawn((cx) => readSession(this, cx)));
       return;
     }
+    cx.timer.after(0, (cx) => this.alone(cx));
     cx.spawn((cx) => this.refresh(cx));
     cx.timer.every(15000, (cx) => cx.spawn((cx) => this.refresh(cx)));
   }
@@ -88,35 +88,56 @@ export default class AgentsMap extends View {
     } finally { this.reading = false; }
   }
 
+  sides(tab) {
+    return sidesOf(panes(), terminals(), tab, shared("agents-map.side")?.pane);
+  }
+
+  alone(cx) {
+    this.picked = null;
+    const maps = new Set(panes().filter((p) => p.mod === "agents-map").map((p) => p.tab));
+    for (const tab of maps) for (const pane of this.sides(tab)) run("pane.close", { pane });
+    cx.notify();
+  }
+
   open(address, cx) {
     this.picked = address;
     cx.notify();
+    if (this.opening) return;
+    this.opening = true;
     cx.spawn(async (cx) => {
-      const tab = focused()?.tab;
-      const here = () => panes().filter((p) => p.tab === tab);
-      const mine = here().find((p) => p.mod === "agents-map");
-      if (!mine || this.opening) return;
-      this.opening = true;
       try {
-        if (!here().some((p) => p.pane === this.side)) {
-          const before = new Set(here().map((p) => p.pane));
-          run("pane.split", { direction: "right", pane: mine.pane, argv: ["/bin/cat"] });
-          this.side = null;
-          for (let i = 0; i < 40 && !this.side; i += 1) {
-            await cx.sleep(50);
-            this.side = here().find((p) => !before.has(p.pane) && p.terminal)?.pane ?? null;
-          }
-          await cx.sleep(250);
+        let shown = null;
+        while (this.picked && this.picked !== shown) {
+          shown = this.picked;
+          if (!(await this.beside(shown, cx))) return;
         }
-        if (!this.side) return;
-        const a = this.list().find((x) => x.address === this.picked);
-        const program = terminals().find((x) => x.address === this.picked)?.program;
-        setShared("agents-map.side", { pane: this.side, terminal: this.picked, title: a?.title, cwd: a?.cwd, program, at: Date.now() });
-        run("pane.focus", { pane: this.side });
-        run("terminal.show", { terminal: this.picked, pane: this.side });
-        cx.notify();
       } finally { this.opening = false; }
     });
+  }
+
+  async beside(address, cx) {
+    const tab = focused()?.tab;
+    const here = () => panes().filter((p) => p.tab === tab);
+    const mine = here().find((p) => p.mod === "agents-map");
+    if (!mine) return false;
+    const old = this.sides(tab);
+    const a = this.list().find((x) => x.address === address);
+    if (!a) { this.alone(cx); return false; }
+    const now = shared("agents-map.side");
+    if (now?.terminal === address && old.includes(now.pane)) { run("pane.focus", { pane: now.pane }); return true; }
+    const before = new Set(here().map((p) => p.pane));
+    run("pane.split", { direction: "right", pane: old[0] ?? mine.pane, argv: besideArgv(`${appHome()}/mods/agents-map`, address) });
+    let side = null;
+    for (let i = 0; i < 40 && !side; i += 1) {
+      await cx.sleep(50);
+      side = here().find((p) => !before.has(p.pane) && p.terminal)?.pane ?? null;
+    }
+    if (!side) return false;
+    const program = terminals().find((x) => x.address === address)?.program;
+    setShared("agents-map.side", { pane: side, terminal: address, title: a.title, cwd: a.cwd, program });
+    for (const pane of old) run("pane.close", { pane });
+    run("pane.focus", { pane: side });
+    return true;
   }
 
   reveal(ids, cx) {
