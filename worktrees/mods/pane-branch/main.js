@@ -6,7 +6,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, props, run, shared, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
+import { panes, focused, terminals, props, run, shared, theme, home, layout, exec, openOverlay, readTextFile } from "herdr";
 import { worktreeOf, withAlpha, mainState, programInk } from "./model.js";
 
 // Main's marker: the project's main checkout on main, where to update and orchestrate from.
@@ -106,7 +106,9 @@ export default class Pane extends View {
   me() {
     const p = panes().find((x) => x.pane === props()?.pane);
     const side = shared("agents-map.side");
-    if (!p || side?.pane !== p.pane) return p;
+    const seen = focused();
+    if (seen?.pane === props()?.pane) this.swapped = Boolean(seen?.shown);
+    if (!p || this.swapped || side?.pane !== p.pane) return p;
     const live = terminals().find((x) => x.address === side.terminal);
     return { ...p, title: side.title ?? p.title, cwd: side.cwd ?? p.cwd, program: live?.program ?? side.program ?? p.program, branch: null };
   }

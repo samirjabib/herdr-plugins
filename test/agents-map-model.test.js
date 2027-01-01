@@ -272,3 +272,12 @@ test("only the panes the map opened beside itself count as its side", () => {
   assert.deepEqual(map.sidesOf(panes, terminals, "m", null), ["new", "old"]);
   assert.deepEqual(map.sidesOf(panes, terminals, "m", "map"), ["new", "old"]);
 });
+
+test("a side pane counts as an agent's only while it runs that agent's viewer", () => {
+  const argv = map.besideArgv("/home/mods/agents-map", "t9");
+  const panes = [{ pane: "side", terminal: "t1" }, { pane: "map", terminal: null }];
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "side", "t9"), true);
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "side", "t8"), false);
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv: ["/bin/zsh"] }], "side", "t9"), false);
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "gone", "t9"), false);
+});

@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, run, theme, shared, setShared, settings, appHome, exec, readTextFile, openOverlay, props, checking } from "herdr";
-import { CARD, besideArgv, chart, fit, forest, needsOf, orchOf, orgOfDir, projectOf, sidesOf, solid, stepOf, stepTo, strokes, waitingOf, workOf, worktreeOf } from "./model.js";
+import { CARD, besideArgv, chart, fit, forest, needsOf, orchOf, orgOfDir, projectOf, showsBeside, sidesOf, solid, stepOf, stepTo, strokes, waitingOf, workOf, worktreeOf } from "./model.js";
 import { readSession, renderPanel } from "./panel.js";
 
 const LEAD = { workspace: "Boss", cs: "CS lead", ag: "AG lead", personal: "Personal lead" };
@@ -123,8 +123,12 @@ export default class AgentsMap extends View {
     const old = this.sides(tab);
     const a = this.list().find((x) => x.address === address);
     if (!a) { this.alone(cx); return false; }
-    const now = shared("agents-map.side");
-    if (now?.terminal === address && old.includes(now.pane)) { run("pane.focus", { pane: now.pane }); return true; }
+    const same = old.find((pane) => showsBeside(panes(), terminals(), pane, address));
+    if (same) {
+      run("pane.focus", { pane: same });
+      await cx.sleep(50);
+      if (!focused()?.shown) return true;
+    }
     const before = new Set(here().map((p) => p.pane));
     run("pane.split", { direction: "right", pane: old[0] ?? mine.pane, argv: besideArgv(`${appHome()}/mods/agents-map`, address) });
     let side = null;

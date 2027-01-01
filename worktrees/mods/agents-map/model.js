@@ -304,8 +304,15 @@ export function changesOf(porcelain, shortstat) {
 
 export const besideArgv = (folder, address) => ["/usr/bin/python3", `${folder}/beside.py`, address];
 
+const VIEWER = /\/agents-map\/beside\.py$/;
+
+export function showsBeside(panes, terminals, pane, address) {
+  const argv = terminals.find((x) => x.address === (panes.find((p) => p.pane === pane)?.terminal ?? ""))?.argv ?? [];
+  return VIEWER.test(argv[1] ?? "") && argv[2] === address;
+}
+
 export function sidesOf(panes, terminals, tab, known) {
   const argv = new Map(terminals.map((x) => [x.address, x.argv ?? []]));
-  const opened = ([program, script]) => program === "/bin/cat" || /\/agents-map\/beside\.py$/.test(script ?? "");
+  const opened = ([program, script]) => program === "/bin/cat" || VIEWER.test(script ?? "");
   return panes.filter((p) => p.tab === tab && p.terminal && (p.pane === known || opened(argv.get(p.terminal) ?? []))).map((p) => p.pane);
 }
