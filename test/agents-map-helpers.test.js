@@ -28,7 +28,10 @@ test("lists the running helpers of the sessions under the asked terminals only",
       helper("4", {});
     });
     const run = (...pids) => JSON.parse(execFileSync("/usr/bin/python3", [SCRIPT, ...pids.map(String)], { env: { ...process.env, HOME: home }, encoding: "utf8" }));
-    assert.deepEqual(run(kids[0].pid), { [kids[0].pid]: [{ title: "Find drafts 0" }, { title: "Helper" }] });
+    const found = run(kids[0].pid);
+    assert.deepEqual(Object.keys(found), [String(kids[0].pid)]);
+    assert.deepEqual(found[kids[0].pid].map((h) => h.title), ["Find drafts 0", "Helper"]);
+    assert.ok(found[kids[0].pid].every((h) => Math.abs(Date.now() - h.since) < 60000));
     assert.deepEqual(run(process.pid)[process.pid].map((h) => h.title).sort(), ["Find drafts 0", "Find drafts 1", "Helper", "Helper"]);
     assert.deepEqual(run(), {});
   } finally {

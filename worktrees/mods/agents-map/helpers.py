@@ -39,10 +39,11 @@ def running(profile, session):
         about = read(meta)
         try:
             fresh = time.time() - os.path.getmtime(meta[: -len(".meta.json")] + ".jsonl") < STALE
+            since = int(getattr(os.stat(meta), "st_birthtime", os.path.getmtime(meta)) * 1000)
         except OSError:
             fresh = False
         if fresh and not about.get("finished"):
-            out.append({"title": str(about.get("description") or "Helper")})
+            out.append({"title": str(about.get("description") or "Helper"), "since": since})
     return out
 
 

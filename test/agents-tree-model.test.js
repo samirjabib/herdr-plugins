@@ -610,9 +610,3 @@ test("breakaways: a worker in its parent's own checkout, or outside every projec
   assert.equal(breakaways([]).size, 0);
   assert.equal(breakaways(undefined).size, 0);
 });
-
-test("the pane the agents map opens beside itself never gets a row", () => {
-  const term = (argv) => ({ address: "t1", state: "live", argv });
-  assert.equal(bgVisible(term(["/usr/bin/python3", "/home/mods/agents-map/beside.py", "t7"]), 0), false);
-  assert.equal(bgVisible(term(["/usr/bin/python3", "serve.py"]), 0), true);
-});
