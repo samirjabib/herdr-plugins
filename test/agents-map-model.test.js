@@ -310,3 +310,10 @@ test("the map knows where each agent is, so it can scroll to the picked one", ()
   assert.equal(map.spotOf(drawing, "lead").y, 0);
   assert.equal(map.spotOf(drawing, "gone"), null);
 });
+
+test("an idle agent whose subagent still works keeps its card, so the subagent shows", () => {
+  const cwd = `${WS}/personal/tidy/worktrees/a`;
+  const kid = (status) => draw([lead, at("a", "tidy/worktrees/a", { status: "idle" }), term("b", { parent: "a", cwd, inPane: false, status })]).orgs[0].groups[0];
+  assert.deepEqual(kid("working").items.map((i) => [i.agent.address, i.rows.map((r) => r.address)]), [["a", ["b"]]]);
+  assert.deepEqual(kid("idle").idle.map((i) => i.agent.address), ["a"]);
+});
