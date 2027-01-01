@@ -241,3 +241,43 @@ test("uncommitted work reads as files and lines, clean as clean", () => {
   assert.equal(map.changesOf("?? b.js\n", ""), "1 file");
   assert.equal(map.changesOf("", ""), "Nothing uncommitted");
 });
+
+test("a step that starts with a note keeps its name", () => {
+  const name = (line) => map.stepOf(`## Tasks\n- [ ] ${line}`)?.name;
+  assert.equal(name("T5 (promised to the client, not started) Price table · S1"), "Price table");
+  assert.equal(name("T5 (promised · not started): **Price table** · S1"), "Price table");
+  assert.equal(name("T5 · (promised) · Price table · S1"), "Price table");
+  assert.equal(name("T5 Price table (promised) · S1"), "Price table (promised)");
+  assert.equal(name("T5 (promised to the client) · S1"), "promised to the client");
+});
+
+test("an ask whose text says nothing points to its terminal", () => {
+  const list = [{ address: "a", status: "idle" }];
+  const said = (ask) => map.waitingOf([{ type: "needs-ok", terminal: "a", ts: 1, ...ask }], list).get("a").question;
+  assert.equal(said({ card: { question: "list" } }), "Answer it in its terminal");
+  assert.equal(said({ text: "" }), "Answer it in its terminal");
+  assert.equal(said({ card: { question: "Push?" } }), "Push?");
+  assert.equal(said({ card: { question: "A4 or Letter" } }), "A4 or Letter");
+});
+
+test("only the panes the map opened beside itself count as its side", () => {
+  const panes = [
+    { pane: "map", mod: "agents-map", tab: "m", terminal: null },
+    { pane: "new", tab: "m", terminal: "t1" }, { pane: "old", tab: "m", terminal: "t2" }, { pane: "his", tab: "m", terminal: "t3" },
+    { pane: "back", tab: "m", terminal: "t4" }, { pane: "far", tab: "x", terminal: "t5" },
+  ];
+  const beside = map.besideArgv("/home/mods/agents-map", "t9");
+  const terminals = [{ address: "t1", argv: beside }, { address: "t2", argv: ["/bin/cat"] }, { address: "t3", argv: ["/bin/zsh"] }, { address: "t4", argv: ["/bin/zsh"] }, { address: "t5", argv: beside }];
+  assert.deepEqual(map.sidesOf(panes, terminals, "m", "back"), ["new", "old", "back"]);
+  assert.deepEqual(map.sidesOf(panes, terminals, "m", null), ["new", "old"]);
+  assert.deepEqual(map.sidesOf(panes, terminals, "m", "map"), ["new", "old"]);
+});
+
+test("a side pane counts as an agent's only while it runs that agent's viewer", () => {
+  const argv = map.besideArgv("/home/mods/agents-map", "t9");
+  const panes = [{ pane: "side", terminal: "t1" }, { pane: "map", terminal: null }];
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "side", "t9"), true);
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "side", "t8"), false);
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv: ["/bin/zsh"] }], "side", "t9"), false);
+  assert.equal(map.showsBeside(panes, [{ address: "t1", argv }], "gone", "t9"), false);
+});

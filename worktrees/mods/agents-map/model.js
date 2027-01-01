@@ -22,14 +22,17 @@ export function orchOf(name) {
   return /^orch-(workspace|cs|ag|personal)$/.exec(name ?? "")?.[1] ?? null;
 }
 
+const IN_TERMINAL = "Answer it in its terminal";
+const telling = (s) => /\s|[?？]/.test(s);
+
 export function waitingOf(items, agents) {
   const status = new Map((Array.isArray(agents) ? agents : []).map((a) => [a.address, a.status]));
   const out = new Map();
   for (const it of Array.isArray(items) ? items : []) {
     if (!["needs-ok", "blocked"].includes(it?.type) || !status.has(it.terminal) || status.get(it.terminal) === "working") continue;
     if ((out.get(it.terminal)?.ts ?? -1) >= it.ts) continue;
-    const question = it.card?.question || String(it.text ?? "").split("\n")[0].trim() || it.title || "";
-    out.set(it.terminal, { ts: it.ts, question });
+    const question = (it.card?.question || String(it.text ?? "").split("\n")[0] || it.title || "").trim();
+    out.set(it.terminal, { ts: it.ts, question: telling(question) ? question : IN_TERMINAL });
   }
   return out;
 }
@@ -112,13 +115,22 @@ export function workOf(cwd, work) {
   return { org: p.org, project: p.name, ticket: best?.ticket.id ?? null, pr: number ? { number, url } : null };
 }
 
+const NOTE = /^[\s·:.,–—-]*\(([^)]*)\)[\s·:.,–—-]*/;
+
+function stepName(text) {
+  let name = text, note = null;
+  for (let m = NOTE.exec(name); m; m = NOTE.exec(name)) { note ??= m[1]; name = name.slice(m[0].length); }
+  const first = name.split(" · ")[0].replace(/[`*]/g, "").trim();
+  return note && (!first || /^S\d+(?:\s*[,-]\s*S\d+)*$/.test(first)) ? note.trim() : first;
+}
+
 export function stepOf(doc) {
   const body = String(doc ?? "").split(/^## Tasks\s*$/m)[1]?.split(/^## /m)[0] ?? "";
   const tasks = [...body.matchAll(/^- \[([ xX])\] (?:T\d+\w*[:.]?\s+)?(.+)$/gm)].map((m) => ({ done: m[1] !== " ", text: m[2] }));
   const open = tasks.filter((x) => !x.done);
   const now = open.find((x) => /·\s*running\b/.test(x.text)) ?? open[0];
   if (!now) return null;
-  return { name: now.text.split(" · ")[0].replace(/[`*]/g, "").trim(), at: tasks.indexOf(now) + 1, of: tasks.length };
+  return { name: stepName(now.text), at: tasks.indexOf(now) + 1, of: tasks.length };
 }
 
 const onlyHelpers = (node) => node.kids.every((k) => k.helper);
@@ -259,7 +271,7 @@ export function solid(color, under) {
 
 export function needsOf(waiting, list) {
   const needs = new Map(waiting);
-  for (const a of list) if (a.status === "blocked" && !needs.has(a.address)) needs.set(a.address, { question: "Answer it in its terminal" });
+  for (const a of list) if (a.status === "blocked" && !needs.has(a.address)) needs.set(a.address, { question: IN_TERMINAL });
   return needs;
 }
 
@@ -288,4 +300,19 @@ export function changesOf(porcelain, shortstat) {
   const add = /(\d+) insertion/.exec(shortstat ?? "")?.[1], cut = /(\d+) deletion/.exec(shortstat ?? "")?.[1];
   const lines = [add && `+${add}`, cut && `−${cut}`].filter(Boolean).join(" ");
   return `${files} ${files === 1 ? "file" : "files"}${lines ? `, ${lines}` : ""}`;
+}
+
+export const besideArgv = (folder, address) => ["/usr/bin/python3", `${folder}/beside.py`, address];
+
+const VIEWER = /\/agents-map\/beside\.py$/;
+
+export function showsBeside(panes, terminals, pane, address) {
+  const argv = terminals.find((x) => x.address === (panes.find((p) => p.pane === pane)?.terminal ?? ""))?.argv ?? [];
+  return VIEWER.test(argv[1] ?? "") && argv[2] === address;
+}
+
+export function sidesOf(panes, terminals, tab, known) {
+  const argv = new Map(terminals.map((x) => [x.address, x.argv ?? []]));
+  const opened = ([program, script]) => program === "/bin/cat" || VIEWER.test(script ?? "");
+  return panes.filter((p) => p.tab === tab && p.terminal && (p.pane === known || opened(argv.get(p.terminal) ?? []))).map((p) => p.pane);
 }
