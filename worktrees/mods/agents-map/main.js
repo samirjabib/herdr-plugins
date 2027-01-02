@@ -275,7 +275,7 @@ export default class AgentsMap extends View {
         .child(go("move-on", "›", "Next agent", () => stepTo(order, this.picked, 1))))
       .when(waits.length > 0, (el) => el.child(bar().border_color(yellowOf(t))
         .child(go("move-waiting", `${waits.length} ${waits.length === 1 ? "waits" : "wait"} on you`, "Show the next one that waits on you", () => stepTo(waits, this.picked, 1)).text_color(yellowOf(t)).font_medium())))
-      .when(Boolean(unread), (el) => el.child(bar().id("asks-unread").child(div().px(7).text_color(t.muted).child(unread))));
+      .when(Boolean(unread), (el) => el.child(bar().child(div().px(7).text_color(t.muted).child(unread))));
   }
 
   zoomBar(t, s) {
