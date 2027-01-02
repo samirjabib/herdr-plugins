@@ -7,6 +7,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions, exec, hc, readTextFile, checking } from "herdr";
 import * as fs from "fs/promises";
+import { ASK_ORGS, readAsks, seated, unreadText } from "./asks.js";
 import { helperLabels, helperBadge, projectLook, roleMark, roleOf, placeOf, orchOf, orgRootOf, isJob, buildTree, headBranch, hasGithub, projectSummary, parsePs, processTree, plumbingNote, procTotal, formatMem, bgState, bgLabel, bgVisible, sleepersOf, sleepTip, wakeError, sleepEtas, sleepsIn, asleepIn, agentsHeading, jobInfo, jobRunsOf, jobRunTip, breakaways, waitingOf, waitTip, waitsInSeat, gentleSessions, gentleItems, helpersShown } from "./model.js";
 import { historyUrl, ingestHistory, historyItems, clearDots, liveFlights, flightRows, dotTip, emptyFlights, FLIGHT_MS } from "./flight.js";
 
@@ -192,18 +193,17 @@ export default class Agents extends View {
     this.pids = {}; // terminal -> its process id (hc get), stable for a terminal's life
     this.facts = new Map(); // project folder -> { branch, worktrees, github, behind, at, behindAt }
     this.bases = new Map(); // project folders the tree shows -> the space to open
-    this.asks = [];
+    this.asks = null;
     this.gentle = [];
     this.gentleCwd = new Map();
     if (checking()) return;
     const asks = async (cx) => {
-      const r = await exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" asks --json']).catch(() => null);
-      if (r?.code !== 0) return;
-      let items;
-      try { items = JSON.parse(r.stdout)?.items ?? []; } catch { return; }
-      const next = items.filter((i) => ["needs-ok", "blocked"].includes(i?.type))
-        .map((i) => ({ type: i.type, terminal: i.terminal, ts: i.ts, text: i.text, card: i.card?.question ? { question: i.card.question } : null }));
-      if (JSON.stringify(next) !== JSON.stringify(this.asks)) { this.asks = next; cx.notify(); }
+      if (this.readingAsks) return;
+      this.readingAsks = true;
+      try {
+        const next = await readAsks(exec, ASK_ORGS, this.asks);
+        if (JSON.stringify(next) !== JSON.stringify(this.asks)) { this.asks = next; cx.notify(); }
+      } finally { this.readingAsks = false; }
     };
     cx.spawn(asks);
     cx.timer.every(15000, (cx) => cx.spawn(asks));
@@ -935,13 +935,13 @@ export default class Agents extends View {
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();
-    const waiting = waitingOf(this.asks, agents());
-    this.waiting = waiting;
     this.track(list, now);
     this.msgs = clearDots(this.msgs, { focused: focused()?.terminal ?? null, live: list.length ? new Set(list.map((a) => a.address)) : null });
     const termOf = (a) => all.find((x) => x.address === a.address);
     const nameOf = (a) => termOf(a)?.name;
     const cwdOf = (a) => termOf(a)?.cwd ?? a.cwd;
+    const waiting = waitingOf(seated(this.asks?.items ?? [], agents().map((a) => ({ address: a.address, cwd: cwdOf(a) }))), agents());
+    this.waiting = waiting;
     const isOrch = (a) => Boolean(orchOf(nameOf(a)));
     // A kept sub-agent (one with a pane) is in agents() too: where a worker's tree shows it,
     // it gets no row of its own, unless it's pinned. An orchestrator's agents are not nested:
@@ -955,6 +955,7 @@ export default class Agents extends View {
     const listedAgents = new Set(list.map((a) => a.address));
     // The organization the Spaces switcher shows (spaces-ws, following Collie).
     const org = shared("spaces.org") ?? "all";
+    const unread = unreadText(this.asks, org, ORG_LABEL);
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
@@ -1286,6 +1287,7 @@ export default class Agents extends View {
             )),
         ),
       )
+      .when(Boolean(unread) && !collapsed, (el) => el.child(div().id("ag-unread").px(16).pb(5).flex_none().text_size(11.5).text_color(t.dim).child(unread)))
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )

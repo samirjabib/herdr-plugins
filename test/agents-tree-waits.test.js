@@ -6,11 +6,11 @@ const R = "/Users/me/mac-workspace";
 const ag = (address, cwd, more = {}) => ({ address, name: null, cwd, rank: 1, since: 0, seq: 0, pinned: false, space: `s-${address}`, status: "idle", ...more });
 const ask = (terminal, ts, more = {}) => ({ id: `personal:${ts}`, type: "needs-ok", terminal, ts, text: `Question from ${terminal}\nRecommend: a`, card: { question: `Question from ${terminal}` }, ...more });
 
-test("an agent waits on you while its newest open ask (needs-ok or blocked) is on its live terminal and it is not working", () => {
+test("an agent waits on you while an open ask is on its live terminal, working or not, and its newest one is the question", () => {
   const agents = [ag("t1", R, { status: "done" }), ag("t2", R, { status: "working" }), ag("t3", R, { status: "idle" }), ag("t4", R, { status: "blocked" })];
-  const items = [ask("t1", 100), ask("t1", 300, { card: { question: "Merge it?" } }), ask("t2", 200), ask("t3", 150, { type: "stalled" }), ask("t4", 50, { type: "blocked" }), ask("t9", 400)];
+  const items = [ask("t1", 100), ask("t1", 300, { card: { question: "Merge it?" } }), ask("t2", 200), ask("t4", 50), ask("t9", 400)];
   const w = waitingOf(items, agents);
-  assert.deepEqual([...w.keys()].sort(), ["t1", "t4"]);
+  assert.deepEqual([...w.keys()].sort(), ["t1", "t2", "t4"]);
   assert.deepEqual(w.get("t1"), { ts: 300, question: "Merge it?" });
   assert.equal(w.get("t4").question, "Question from t4");
 });
@@ -23,7 +23,7 @@ test("an ask without a card question reads the first line of its text", () => {
 test("no asks, a broken list or no agents: nobody waits", () => {
   assert.equal(waitingOf(null, [ag("t1", R)]).size, 0);
   assert.equal(waitingOf([ask("t1", 1)], null).size, 0);
-  assert.equal(waitingOf([{ terminal: "t1" }], [ag("t1", R)]).size, 0);
+  assert.equal(waitingOf([null, {}], [ag("t1", R)]).size, 0);
 });
 
 test("the waiting row's hover names who asks, how long ago, the question, and what a click does", () => {

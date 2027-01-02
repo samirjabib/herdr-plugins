@@ -240,7 +240,7 @@ go to sleep and come back where they were.
   - **Icons** say the role: Boss (crown), lead (captain's cap), agent, subagent
     (`role-*.svg`). Their color says the state: blue works, yellow waits on you, gray idles.
   - **A card** is an agent that works or waits on you: its worktree, ticket and PR number
-    (`collie-ledger ticket work`), its name, and its question (`ws asks`) or the open step of
+    (`collie-ledger ticket work`), its name, and its question or the open step of
     its worktree's feature doc. An idle agent is one line at the end of its project's box.
   - **Same ticket**: two or more agents of one project on the same ticket share a frame with
     the ticket's number and title (`collie-ledger ticket list`).
@@ -265,6 +265,12 @@ go to sleep and come back where they were.
   - **Waiting on you** is an open question or a session stopped on a prompt. The bar at the
     bottom left steps through the agents (`‹ ›`); its yellow button shows the next one that
     waits, and the threads that lead to it are yellow.
+    What is open comes only from the ledger's list (`GET /asks`, one read per org every 15 s,
+    `asks.js`, the same file in `agents-tree` and here), the one Collie draws: an agent that
+    works keeps its mark until its answer is recorded, and a question whose session was
+    replaced shows on the one agent now in its worktree, to answer in its terminal. A question
+    with no live agent has no row here; Collie lists it. While an org can't be read, its last
+    list stays and a line in both views names it ("Can't read what waits on you in AG").
   - Data is read every 15 s. The rules shared with `agents-tree` are copies (a mod can't
     import another), held equal by `test/agents-map-model.test.js`.
 - **The layout** (`collie-sheeps`, "Collie Sheeps": Collie's sibling): Herdr 0.1.19's look
