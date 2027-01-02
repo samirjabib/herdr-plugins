@@ -1,7 +1,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { exec, panes, readTextFile, run, setShared, shared } from "herdr";
-import { answerText, askOf, changesOf, oddOf, projectOf, remember, skillStop, stopOf, worktreeOf } from "./model.js";
+import { ASK_ORGS, readAsks, seated } from "./asks.js";
+import { answerText, askOf, changesOf, oddOf, orgOfDir, projectOf, remember, skillStop, stopOf, worktreeOf } from "./model.js";
 
 export const ROLE_ICON = { boss: "role-boss", lead: "role-lead", agent: "role-agent", subagent: "role-subagent" };
 
@@ -61,18 +62,19 @@ async function send(view, key, text, says, check, cx) {
   return out.ok;
 }
 
-const openAsks = async () => {
-  const r = await exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" asks --json']).catch(() => null);
-  try { return r?.code === 0 ? JSON.parse(r.stdout)?.items : null; } catch { return null; }
+const openAsks = async (view, address) => {
+  const list = view.list(), org = orgOfDir(list.find((a) => a.address === address)?.cwd);
+  const got = await readAsks(exec, ASK_ORGS.includes(org) ? [org] : ASK_ORGS, null);
+  return got.unread.length ? null : seated(got.items, list);
 };
 
-const runSkill = (view, skill, cx) => send(view, `skill-${skill}`, `/${skill}`, `Sent /${skill}`, async (address) => skillStop(await openAsks(), address), cx);
+const runSkill = (view, skill, cx) => send(view, `skill-${skill}`, `/${skill}`, `Sent /${skill}`, async (address) => skillStop(await openAsks(view, address), address), cx);
 
 const answers = () => shared("agents-map.answered") ?? {};
 
 export async function answer(view, text, id, cx) {
   const address = view.picked;
-  const check = async () => stopOf(view.asks, address, id, answers()) ?? stopOf(await openAsks(), address, id, answers());
+  const check = async () => stopOf(view.open, address, id, answers()) ?? stopOf(await openAsks(view, address), address, id, answers());
   if (await send(view, `ask-${text}`, answerText(text, id), "Sent", check, cx)) {
     setShared("agents-map.answered", remember(answers(), id, text.trim()));
     if (view.picked === address) { view.input.set_value(""); view.draftAsk = null; }
@@ -115,7 +117,7 @@ const line = (t, icon, color, text, side) => h_flex().gap(9).h(25).items_center(
 export function renderCard(view, t, { amber, entry, place, wait, color, status, since }) {
   const { agent: a, job } = entry;
   const got = view.session, odd = got?.odd;
-  const ask = wait ? askOf(view.asks, a.address) : null;
+  const ask = wait ? askOf(view.open, a.address) : null;
   view.shownAsk = ask?.here ? ask.id : null;
   const claude = a.app === "claude-code" || a.app === "claude";
   const skillSent = view.sent?.key.startsWith("skill-") ? view.sent : null;

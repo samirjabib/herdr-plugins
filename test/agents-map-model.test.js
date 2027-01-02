@@ -270,7 +270,6 @@ test("a question is answered from the card with its options, the recommended one
   assert.deepEqual(map.askOf([ask()], "a"), { id: "personal:1", question: "A4 or Letter?", since: 1, here: true, options: [
     { label: "A4", effect: "Fits Europe", recommended: true }, { label: "Letter", effect: null, recommended: false }] });
   assert.equal(map.askOf([ask()], "b"), null);
-  assert.equal(map.askOf([ask({ type: "ready" })], "a"), null);
   assert.deepEqual(map.askOf([ask({ card: null, choices: [] })], "a").options, []);
   assert.equal(map.askOf([ask(), ask({ id: "personal:2", ts: 2 })], "a").id, "personal:2");
 });

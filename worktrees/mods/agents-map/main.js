@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, theme, shared, settings, appHome, exec, readTextFile, checking } from "herdr";
 import { BOX, board, cardHeight, cardPlace, entries, fit, layout, nameOf, needsOf, orderOf, orgOfDir, projectOf, solid, spotOf, stepOf, stepTo, strokes, ticketHeight, waitingOf, worktreeOf } from "./model.js";
+import { ASK_ORGS, asksIn, readAsks, seated, unreadText } from "./asks.js";
 import { ROLE_ICON, answer, readSession, renderCard } from "./panel.js";
 
 const ORG = { workspace: "Boss", cs: "CS", ag: "AG", personal: "Personal", other: "Outside the orgs" };
@@ -25,7 +26,8 @@ const since = (at) => (at ? ago(Date.now() - at) : "");
 export default class AgentsMap extends View {
   init(_props, cx) {
     this.work = {};
-    this.asks = [];
+    this.asks = null;
+    this.open = [];
     this.titles = new Map();
     this.steps = new Map();
     this.helpers = new Map();
@@ -49,6 +51,8 @@ export default class AgentsMap extends View {
     if (checking()) return;
     cx.spawn((cx) => this.refresh(cx));
     cx.timer.every(15000, (cx) => cx.spawn((cx) => this.refresh(cx)));
+    cx.spawn((cx) => this.refreshAsks(cx));
+    cx.timer.every(15000, (cx) => cx.spawn((cx) => this.refreshAsks(cx)));
     cx.timer.every(5000, (cx) => { if (this.picked) cx.spawn((cx) => readSession(this, cx)); });
   }
 
@@ -66,13 +70,22 @@ export default class AgentsMap extends View {
     });
   }
 
+  async refreshAsks(cx) {
+    if (this.readingAsks) return;
+    this.readingAsks = true;
+    try {
+      const next = await readAsks(exec, ASK_ORGS, this.asks);
+      if (JSON.stringify(next) !== JSON.stringify(this.asks)) { this.asks = next; cx.notify(); }
+    } finally { this.readingAsks = false; }
+  }
+
   async refresh(cx) {
     if (this.reading) return;
     this.reading = true;
     try {
       const org = shared("spaces.org") ?? "all";
       const list = this.list().filter((a) => org === "all" || orgOfDir(a.cwd) === org);
-      const before = JSON.stringify([this.work, this.asks, [...this.titles], [...this.steps], [...this.helpers]]);
+      const before = JSON.stringify([this.work, [...this.titles], [...this.steps], [...this.helpers]]);
       const orgs = new Set(list.map((a) => projectOf(a.cwd)?.org).filter(Boolean));
       const work = {};
       for (const o of orgs) {
@@ -80,8 +93,6 @@ export default class AgentsMap extends View {
         try { work[o] = r?.code === 0 ? JSON.parse(r.stdout) : this.work[o] ?? []; } catch { work[o] = this.work[o] ?? []; }
       }
       this.work = work;
-      const r = await exec("/bin/zsh", ["-c", '"$HOME/mac-workspace/bin/ws" asks --json']).catch(() => null);
-      if (r?.code === 0) try { this.asks = (JSON.parse(r.stdout)?.items ?? []).filter((i) => org === "all" || i.org === org); } catch {}
       if (this.teams) for (const o of orgs) {
         const r = await exec("/bin/zsh", ["-c", '"$HOME/.local/bin/collie-ledger" ticket list --org "$1"', "list", o]).catch(() => null);
         if (r?.code === 0) try { const found = JSON.parse(r.stdout); for (const x of found.tickets ?? found) if (x.title) this.titles.set(x.id, x.title); } catch {}
@@ -98,7 +109,7 @@ export default class AgentsMap extends View {
       const h = byPid.size ? await exec("/usr/bin/python3", [`${appHome()}/mods/agents-map/helpers.py`, ...byPid.keys()]).catch(() => null) : null;
       if (h?.code === 0) try { this.helpers = new Map(Object.entries(JSON.parse(h.stdout)).map(([pid, found]) => [byPid.get(pid), found])); } catch {}
       this.readOrg = org;
-      if (JSON.stringify([this.work, this.asks, [...this.titles], [...this.steps], [...this.helpers]]) !== before || (shared("spaces.org") ?? "all") !== org) cx.notify();
+      if (JSON.stringify([this.work, [...this.titles], [...this.steps], [...this.helpers]]) !== before || (shared("spaces.org") ?? "all") !== org) cx.notify();
     } finally { this.reading = false; }
   }
 
@@ -252,7 +263,7 @@ export default class AgentsMap extends View {
     return a ? this.press(el.hover((x) => x.bg(on ? t.selected : t.hover)), a.address) : el;
   }
 
-  moveBar(t, order, needs) {
+  moveBar(t, order, needs, unread) {
     const waits = order.filter((id) => needs.has(id));
     const at = order.indexOf(this.picked);
     const go = (id, label, tip, to) => div().id(id).px(7).h(22).rounded(5).flex().items_center().text_color(t.muted).cursor_pointer().tooltip(tip)
@@ -263,7 +274,8 @@ export default class AgentsMap extends View {
         .child(div().px(4).text_color(t.muted).child(at < 0 ? plural(order.length, "agent") : `${at + 1} of ${order.length}`))
         .child(go("move-on", "›", "Next agent", () => stepTo(order, this.picked, 1))))
       .when(waits.length > 0, (el) => el.child(bar().border_color(yellowOf(t))
-        .child(go("move-waiting", `${waits.length} ${waits.length === 1 ? "waits" : "wait"} on you`, "Show the next one that waits on you", () => stepTo(waits, this.picked, 1)).text_color(yellowOf(t)).font_medium())));
+        .child(go("move-waiting", `${waits.length} ${waits.length === 1 ? "waits" : "wait"} on you`, "Show the next one that waits on you", () => stepTo(waits, this.picked, 1)).text_color(yellowOf(t)).font_medium())))
+      .when(Boolean(unread), (el) => el.child(bar().child(div().px(7).text_color(t.muted).child(unread))));
   }
 
   zoomBar(t, s) {
@@ -285,10 +297,13 @@ export default class AgentsMap extends View {
     if (!this.size) return root;
     const org = shared("spaces.org") ?? "all";
     const list = this.list();
-    const waiting = needsOf(waitingOf(this.asks, list), list);
+    this.open = seated(asksIn(this.asks?.items ?? [], org), list);
+    const unread = unreadText(this.asks, org, ORG);
+    const waiting = needsOf(waitingOf(this.open, list), list);
     const b = board(list, terminals(), { org, helpers: this.helpers, waiting, work: this.work });
     const all = entries(b), order = orderOf(b);
-    if (!all.length) return root.child(div().size_full().flex().items_center().justify_center().text_size(13).text_color(t.dim).child("No agents running. They show up here when they start."));
+    if (!all.length) return root.child(div().size_full().flex().items_center().justify_center().text_size(13).text_color(t.dim).child("No agents running. They show up here when they start."))
+      .when(Boolean(unread), (el) => el.child(div().absolute().left(14).bottom(14).text_size(12).text_color(t.muted).child(unread)));
     this.teams = b.orgs.some((o) => o.groups.some((g) => g.items.some((i) => i.cards)));
     const chosen = all.find((e) => e.agent.address === this.picked) ?? this.tucked(all, list);
     const place = chosen ? cardPlace(this.size) : null;
@@ -328,7 +343,7 @@ export default class AgentsMap extends View {
         .child(div().relative().w(Math.max(w, room.width)).h(Math.max(h + 44, room.height))
           .child(div().absolute().left(left).top(0).w(w).h(h).children(threads.flatMap((x) => x.els)))
           .children(drawing.boxes.map((x) => this.box(t, x, s, left, ready.get(x.id) ?? 0, waiting)))))
-      .child(this.moveBar(t, order, waiting))
+      .child(this.moveBar(t, order, waiting, unread))
       .child(this.zoomBar(t, s));
     this.target = chosen ? { address: chosen.agent.address, cwd: chosen.agent.cwd } : null;
     return root.child(map).when(Boolean(chosen), (el) => el.child(renderCard(this, t, { amber, entry: chosen, place, wait: waiting.get(chosen.agent.address), color: waiting.has(chosen.agent.address) ? amber : dotOf(t, chosen.agent.status), status: STATUS[chosen.agent.status], since })));

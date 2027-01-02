@@ -567,10 +567,10 @@ export function agentsHeading(all, org = "all") {
 }
 
 export function waitingOf(items, agents) {
-  const status = new Map((Array.isArray(agents) ? agents : []).map((a) => [a.address, a.status]));
+  const live = new Set((Array.isArray(agents) ? agents : []).map((a) => a.address));
   const out = new Map();
   for (const it of Array.isArray(items) ? items : []) {
-    if (!["needs-ok", "blocked"].includes(it?.type) || !status.has(it.terminal) || status.get(it.terminal) === "working") continue;
+    if (!live.has(it?.terminal)) continue;
     if ((out.get(it.terminal)?.ts ?? -1) >= it.ts) continue;
     const question = it.card?.question || String(it.text ?? "").split("\n")[0].trim() || it.title || "";
     out.set(it.terminal, { ts: it.ts, question });

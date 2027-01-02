@@ -27,10 +27,10 @@ const IN_TERMINAL = "Answer it in its terminal";
 const telling = (s) => /\s|[?？]/.test(s);
 
 export function waitingOf(items, agents) {
-  const status = new Map((Array.isArray(agents) ? agents : []).map((a) => [a.address, a.status]));
+  const live = new Set((Array.isArray(agents) ? agents : []).map((a) => a.address));
   const out = new Map();
   for (const it of Array.isArray(items) ? items : []) {
-    if (!["needs-ok", "blocked"].includes(it?.type) || !status.has(it.terminal) || status.get(it.terminal) === "working") continue;
+    if (!live.has(it?.terminal)) continue;
     if ((out.get(it.terminal)?.ts ?? -1) >= it.ts) continue;
     const question = (it.card?.question || String(it.text ?? "").split("\n")[0] || it.title || "").trim();
     out.set(it.terminal, { ts: it.ts, question: telling(question) ? question : IN_TERMINAL });
@@ -263,7 +263,7 @@ export function spotOf({ boxes }, address) {
   return null;
 }
 
-const asks = (items, address) => (Array.isArray(items) ? items : []).filter((i) => ["needs-ok", "blocked"].includes(i?.type) && i.terminal === address);
+const asks = (items, address) => (Array.isArray(items) ? items : []).filter((i) => i?.terminal === address);
 const guarded = (i) => Boolean(i.merge || i.handoff || i.choices?.some((c) => /^(?:granted|declined)$/.test(c)));
 
 export function askOf(items, address) {
@@ -272,7 +272,7 @@ export function askOf(items, address) {
   if (!last) return null;
   const card = last.card;
   const options = (card?.options ?? []).filter((o) => o?.label).map((o) => ({ label: o.label, effect: o.effect || null, recommended: o.label === card.recommendation }));
-  return { id: last.id, question: (card?.question || String(last.text ?? "").split("\n")[0] || last.title || "").trim(), since: last.ts, here: !open.some(guarded), options };
+  return { id: last.id, question: (card?.question || String(last.text ?? "").split("\n")[0] || last.title || "").trim(), since: last.ts, here: !last.moved && !open.some(guarded), options };
 }
 
 export const answerText = (text, id) => `Answer to ask ${id}: ${text.replace(/\s+/g, " ").trim()}`;
@@ -290,7 +290,7 @@ export function stopOf(items, address, id, answered) {
 
 export function skillStop(items, address) {
   if (!Array.isArray(items)) return UNREAD;
-  return askOf(items, address)?.here === false ? "An approval is open: answer it in its terminal first" : null;
+  return asks(items, address).some(guarded) ? "An approval is open: answer it in its terminal first" : null;
 }
 
 export const remember = (answered, id, text) => Object.fromEntries([...Object.entries(answered), [id, text]].slice(-50));
